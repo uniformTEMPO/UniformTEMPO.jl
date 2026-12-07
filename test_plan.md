@@ -423,28 +423,87 @@ The examples' own pseudomode comparisons go through `UniformPTMPO_from_GKSL` and
 - Internal helpers (`new_rank`, `trunc_svd`, `degeneracy_filter`, `check_commuting`, `find_nc`, `mixed_canonical`, `fixed_points`) beyond the existing tests and their indirect use.
 - Performance regression tests.
 
-## 8. Known issues set aside
+## 8. Code scan: issues set aside
 
-Noted while reading the code. Each one is confirmed and reported when the listed test reaches it, following the findings workflow in `CLAUDE.md`.
+Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit `c46d148`. Items marked *confirmed* were reproduced with a probe script in the scratchpad; the rest come from reading the code. Nothing has been changed yet.
 
-| # | Suspected issue | Reached in |
+### 8.1 Behaviour bugs
+
+| # | Issue | Where | Proposed fix | Reached in |
+|---|---|---|---|---|
+| K1 | *Confirmed.* `four_point_correlations_fourier` asserts `size(h_s)`, but `h_s` defaults to `nothing`. Calls without `h_s` fail with `MethodError`, including `three_point_…`, which delegates to it. | `uniform_process_tensors.jl:774` | Check the shape only when `h_s` is given. | T20 |
+| K7 | *Confirmed.* The exported `truncate` clashes with `Base.truncate`: after `using UniformTEMPO`, `truncate` is an `UndefVarError` in user code, and `Base.truncate` is hidden as well. | `UniformTEMPO.jl:21` | Add a method to `Base.truncate` (works unqualified; `UniformTEMPO.truncate` keeps working), or stop exporting it. | T07 |
+| K8 | *Confirmed.* `+` with time steps Δt and 2Δt returns `delta_t = Δt`, while the combined propagator spans 2Δt (probe: 0.1 + 0.2 gives 0.1). `include_system_hamiltonian` and `evolve` then use the wrong step. | `uniform_process_tensors.jl:122` | Return `b.delta_t` in the 2Δt branch. | T21 |
+| K9 | *Confirmed.* `uniTEMPO(...; ftype = Float32)` cannot finish: `get_boundaries_uniTEMPO` dispatches to `EigsolveGeneric()`, which has no method. | `unitempo_base.jl:177`, `UniformTEMPO.jl:18` | Add the missing method, using KrylovKit, which works for any number type. | T13 |
+| K10 | *Confirmed.* `degeneracy_filter` throws `InexactError` when all values are zero, so `uniTEMPO` crashes for a coupling operator proportional to the identity, or zero. | `unitempo_base.jl:151` | Handle the all-zero input explicitly. | T13 |
+
+### 8.2 Suspected; to probe in the listed test
+
+| # | Issue | Where | Reached in |
+|---|---|---|---|
+| K2 | Loading OrdinaryDiffEq switches the global `local_channel` backend for the whole session, so test order matters. This is intended, per `docs/src/troubleshooting.md`, but it is a hazard for the test suite. | `ext/UniTEMPOOrdinaryDiffEqExt.jl:20` | T27 (D3) |
+| K4 | `combine_no_trotter` is marked as untested. | `uniform_process_tensors.jl:132` | T24 |
+| K5 | `Pkg.test()` fails: `Project.toml` declares no test dependencies. Confirmed. | `Project.toml` | T01 (D2) |
+| K6 | `examples/spin_boson_fdt.jl` evaluates the FDT at −ω; the convention derived in T23 suggests +ω. | example | T23 |
+| K11 | `compute_η` uses an absolute `hcubature` tolerance of 1e-7, while η scales with Δt². At Δt = 0.01 the relative accuracy could drop to about 1e-3. | `unitempo_base.jl:36–40` | T01 (add a small-Δt case) |
+| K12 | The ODE backend uses the `Tsit5` default tolerances (reltol 1e-3), which may be less accurate than the midpoint rule it replaces. | `ext/UniTEMPOOrdinaryDiffEqExt.jl:15` | T27 |
+| K13 | `docs/src/troubleshooting.md` says the Trotter error is linear without OrdinaryDiffEq; the midpoint rule in `local_channel` should give second order. | docs | T04 |
+| K14 | The ITensors extension `@eval`s a constant and an export into `UniformTEMPO` from its `__init__`; check for warnings and precompilation problems. | `ext/UniTEMPOITensorsExt.jl:36–41` | T26 |
+| K15 | Hermiticity is checked with exact equality `s' == s`, so a numerically Hermitian matrix such as `U*s*U'` is rejected. | `unitempo_base.jl:299, 408, 593` | T12(c) |
+
+### 8.3 Error handling (minor)
+
+| # | Issue | Where | Proposed fix | Reached in |
+|---|---|---|---|---|
+| K16 | Errors are thrown as plain strings (`throw("…")`), so `@test_throws ErrorException` cannot catch them. | `uniform_process_tensors.jl:551, 568`; `unitempo_base.jl:371, 509` | Use `error("…")`. | T10, T13 |
+| K17 | `new_rank` throws `UndefVarError` for an unknown truncation scheme. | `uniform_process_tensors.jl:915` | Throw `ArgumentError`. | T13 |
+| K18 | Time steps are compared with `==` in `combine_no_trotter` and `triangular_combine`, but with `≈` in `+`. A tensor produced by `pt^y` can fail the `==` check by rounding alone. | `uniform_process_tensors.jl:133, 937` | Use `≈`. | T24 |
+
+### 8.4 Docstrings that disagree with the code (K3)
+
+| # | Where | Issue → fix |
 |---|---|---|
-| K1 | `four_point_correlations_fourier` asserts `size(h_s)` while `h_s` defaults to `nothing`, so calls without `h_s` (including `three_point_…`) likely crash | T20 |
-| K2 | Loading OrdinaryDiffEq changes the global `local_channel` backend for the whole session, so test order matters | T27 |
-| K3 | Docstrings that disagree with the code (list below) | as met; batch report |
-| K4 | `combine_no_trotter` is marked as untested | T24 |
-| K5 | `Pkg.test()` fails: no test dependencies are declared in `Project.toml` | D2 |
-| K6 | `examples/spin_boson_fdt.jl` evaluates the FDT at −ω | T23 |
-| K7 | The exported `truncate` probably clashes with `Base.truncate`, so it has to be qualified (the docs already write `UniformTEMPO.truncate`) | T07 |
+| a | `uniform_process_tensors.jl:10` | `UnfiromPTMPO` → `UniformPTMPO` |
+| b | `:31` | lists `two_point_correlations_freq`, which does not exist → `two_point_correlations_fourier` |
+| c | `:99` | citation "Nature Physics 18, 6 662-668" → "18, 662–668" |
+| d | `:178` | `Φ::AbstractArray{<:Number,4}` → `AbstractMatrix{<:Number}` |
+| e | `:205–207` | argument order `(Δt, H, ρ_0, L_ops)` → `(Δt, H, L_ops, ρ_0)`; "GKLS" → "GKSL", as in the function name |
+| f | `:250–257` | the example calls `evolve(pt, n, ρ_0; …)` → `evolve(pt, ρ_0, n; …)`; "systm"; `return_full` is not described |
+| g | `:311` | "iterventions", "th^e" |
+| h | `:332` | `channel_to_choi(x::AbstractArray{<:Number,4})` → `AbstractMatrix` |
+| i | `:409` | default `h_s = zeros(…)` → `nothing` |
+| j | `:431–432` | `ρ_t::AbstractArray{<:Number,3}` → a vector of matrices |
+| k | `:545` | `pt_tensor_to_choi` → `pt_to_choi` |
+| l | `:586` | signature has two `;` and default `h_s = zeros(…)` → one `;` and `nothing` |
+| m | `:620` | the form that takes `ρ_0` is called "stationary"; "evalutated" |
+| n | `:694, 708, 760` | "evalutated" |
+| o | `:711` | the second (stationary) signature repeats the `ρ_0` form → drop `ρ_0` |
+| p | `:705–767` | three- and four-point functions require superoperators (unlike the two-point function), and the layout of the output matrix (rows ω₃₄, columns ω₁₂) is not stated |
+| q | `:775` | assertion message "lenghts" |
+| r | `:900` | `:àbs` → `:abs` |
+| s | `:934` | "Requires doing an orthogonalization first", but the function orthogonalizes internally |
+| t | `unitempo_base.jl:148` | refers to "the original s_diff vector" → `s_vals` |
+| u | `unitempo_base.jl:277–294` | `ftype` is not described; neither is the meaning of a Vector or Array `bcf` (precomputed η) |
+| v | `unitempo_base.jl:503` | warning says "rtol value"; the single-operator version says "tol value" |
+| w | `uniform_MPS.jl:1` | "Verstraetem" → "Verstraete" |
+| x | `ext/UniTEMPOITensorsExt.jl:11` | "Julias" → "Julia's" |
 
-Docstring mismatches for K3:
-- `process_tensor` refers to `pt_tensor_to_choi`, which is called `pt_to_choi`.
-- `UniformPTMPO` lists `two_point_correlations_freq`, which does not exist.
-- The `UniformPTMPO` docstring has the typo `UnfiromPTMPO`.
-- `UniformPTMPO_from_GKSL` documents the argument order `(Δt, H, ρ_0, L_ops)`; the code uses `(Δt, H, L_ops, ρ_0)`.
-- `UniformPTMPO_from_channel` documents a 4-index array; the code takes a matrix.
-- The `spectrum` signature line contains two `;`.
-- The `uniTEMPO` docstring does not say that a Vector BCF is read as precomputed η values.
+### 8.5 Comments and leftovers (no behaviour change)
+
+- `uniform_process_tensors.jl:718–749`: unreachable old implementation after `return` in `three_point_correlations_fourier`.
+- `ext/UniTEMPOITensorsExt.jl:25`: stray `i_s` statement.
+- Comment typos: "builing" (`unitempo_base.jl:298`), "thats" (`uniform_process_tensors.jl:718`), "specifing" (`:854`). The comment "time s (n_2)" at `:470` should say t.
+
+### 8.6 Outside this branch's scope (for the docs branch)
+
+- `docs/src` typos: funcion, callabe, dynmaics, forerver, intialize, reserviors, evironments, independet, smalles, and the link text "frourier"; also the claim in K13.
+- `examples/` typos: copuling, psuedomode; the sign question in K6.
+
+### 8.7 How these are fixed
+
+- **Decided (2026-12-07):** all fixes, docstrings included, are made on this branch; the docs branch is created only after the test suite is complete. Files under `docs/` stay untouched, or are touched minimally.
+- **Proposed, pending approval:** sections 8.4–8.5 (docstrings, typos, leftover code) in one cleanup commit before T01, logged as a single `bug.md` entry of about one page. Not implemented yet.
+- **Proposed, pending approval:** sections 8.1 and 8.3 are fixed inside the test that exposes them: the test fails first, the fix is approved, and it goes into that test's commit with its `bug.md` entry. Section 8.2 items are checked in their tests and reported only if confirmed.
 
 ## 9. Decisions
 
