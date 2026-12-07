@@ -1,6 +1,8 @@
 using UniformTEMPO
 using Test
 
+# Tests that predate the SciPost test suite (as of commit b76a018)
+
 @testset "uniform_process_tensors" begin
     include("test_uniform_process_tensors.jl")
 end
@@ -11,4 +13,11 @@ end
 
 @testset "unitempo_base" begin
     include("test_unitempo.jl")
+end
+
+# SciPost test suite: one file per test ID of test_plan.md, one folder per source area.
+# Every file also runs on its own, e.g. `julia --project=. test/unitempo/t01_compute_eta.jl`.
+
+@testset "unitempo" begin
+    include("unitempo/t01_compute_eta.jl")
 end
