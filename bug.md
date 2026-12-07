@@ -39,3 +39,17 @@ New docstring text:
 - `three_point_correlations_fourier` and `four_point_correlations_fourier`: the operators must be superoperators. Output rows are indexed by `ω_23` (three-point) or `ω_34` (four-point), and columns by `ω_12`. Both frequency vectors must have the same length.
 
 `three_point_correlations_fourier` still calls `four_point_correlations_fourier` with zero waiting time; only the dead code after that `return` is gone. The time and frequency notation of the multi-time correlation functions is left to decision D5. The full list of items is in `test_plan.md` §8.4 (a–z) and §8.5.
+
+## B02: Ambiguous argument names and undocumented state conventions (minor)
+Found in the consistency scan before T01 (`test_plan.md` §8.8, items C1, C3, C9; commit `docs: clarify argument names and state conventions in src`). Status: fixed in that commit.
+
+**Problem.** In `src/uniform_process_tensors.jl`, the same name meant different things in similar functions:
+- In `UniformPTMPO_from_channel`, `_from_hamiltonian` and `_from_GKSL`, `ρ_0` is the *bath* state. Everywhere else `ρ_0` is the system (or system-bath) initial state. The ordering `kron(system, bath)` of `H`, `L_ops` and `Φ` was not stated.
+- In `floquet_process_tensor(pt, h_s, Δt)`, `Δt` is the drive period, while everywhere else Δt is the time step.
+- Every `ρ_0` accepts a system density matrix or a full `bond_dim(pt) × s_dim^2` state, but only `evolve` hinted at it.
+
+**Fix.** Arguments renamed (positional, so no call changes) and docstrings extended:
+```julia
+UniformPTMPO_from_GKSL(delta_t::Real, H::AbstractMatrix{<:Number}, L_ops, ρ_b::AbstractMatrix{<:Number})
+floquet_process_tensor(pt::UniformPTMPO, h_s::Function, T::Real)
+```

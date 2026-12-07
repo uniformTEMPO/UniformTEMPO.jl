@@ -175,45 +175,45 @@ end
 
 
 """
-    UniformPTMPO_from_channel(delta_t::Real, Φ::AbstractMatrix{<:Number}, ρ_0::AbstractMatrix{<:Number})
+    UniformPTMPO_from_channel(delta_t::Real, Φ::AbstractMatrix{<:Number}, ρ_b::AbstractMatrix{<:Number})
 
-Create a uniform PT-MPO from a channel `Φ`. System dimension is inferred from the channel and the bath initial state `ρ_0`.
+Create a uniform PT-MPO from a channel `Φ`, the vectorized (column-major) system-bath propagator for one time step `delta_t`. The system-bath Hilbert space is ordered as `kron(system, bath)`. System dimension is inferred from the channel and the bath initial state `ρ_b`.
 """
-function UniformPTMPO_from_channel(delta_t::Real, Φ::AbstractMatrix{<:Number}, ρ_0::AbstractMatrix{<:Number})
-    e_dim = size(ρ_0, 1)
+function UniformPTMPO_from_channel(delta_t::Real, Φ::AbstractMatrix{<:Number}, ρ_b::AbstractMatrix{<:Number})
+    e_dim = size(ρ_b, 1)
     s_dim = trunc(Int, trunc(Int, sqrt(size(Φ, 1))) / e_dim)
     @assert size(Φ, 1) == (s_dim * e_dim)^2 "Channel shape inconsistent."
     q = reshape(permutedims(reshape(Φ, e_dim, s_dim, e_dim, s_dim, e_dim, s_dim, e_dim, s_dim), [1, 3, 2, 4, 5, 7, 6, 8]), e_dim^2, s_dim^2, e_dim^2, s_dim^2)
-    v_r = ρ_0[:]
+    v_r = ρ_b[:]
     v_l = transpose(I(e_dim)[:]) # trace
     return UniformPTMPO(s_dim, delta_t, q, v_r, v_l)
 end
 
 
 """
-    UniformPTMPO_from_hamiltonian(delta_t::Real, H::AbstractMatrix{<:Number}, ρ_0::AbstractMatrix{<:Number})
+    UniformPTMPO_from_hamiltonian(delta_t::Real, H::AbstractMatrix{<:Number}, ρ_b::AbstractMatrix{<:Number})
 
-Create a uniform PT-MPO from a system-bath Hamiltonian `H`. System dimension is inferred from the Hamiltonian and the bath initial state `ρ_0`.
+Create a uniform PT-MPO from a system-bath Hamiltonian `H`, ordered as `kron(system, bath)` (a coupling `s ⊗ b` is `kron(s, b)`). System dimension is inferred from the Hamiltonian and the bath initial state `ρ_b`.
 """
-function UniformPTMPO_from_hamiltonian(delta_t::Real, H::AbstractMatrix{<:Number}, ρ_0::AbstractMatrix{<:Number})
+function UniformPTMPO_from_hamiltonian(delta_t::Real, H::AbstractMatrix{<:Number}, ρ_b::AbstractMatrix{<:Number})
     Φ = exp(im * kron(transpose(H), Matrix(I, size(H))) * delta_t - im * kron(Matrix(I, size(H)), H) * delta_t)
-    return UniformPTMPO_from_channel(delta_t, Φ, ρ_0)
+    return UniformPTMPO_from_channel(delta_t, Φ, ρ_b)
 end
 
 
 """
-    UniformPTMPO_from_GKSL(delta_t::Real, H::AbstractMatrix{<:Number}, L_ops, ρ_0::AbstractMatrix{<:Number})
+    UniformPTMPO_from_GKSL(delta_t::Real, H::AbstractMatrix{<:Number}, L_ops, ρ_b::AbstractMatrix{<:Number})
 
-Create a uniform PT-MPO from a GKSL equation with Hamiltonian `H` and jump operators `L_ops`. System dimension is inferred from the Hamiltonian and the bath initial state `ρ_0`.
+Create a uniform PT-MPO from a GKSL equation with Hamiltonian `H` and jump operators `L_ops`, all ordered as `kron(system, bath)`. System dimension is inferred from the Hamiltonian and the bath initial state `ρ_b`.
 """
-function UniformPTMPO_from_GKSL(delta_t::Real, H::AbstractMatrix{<:Number}, L_ops, ρ_0::AbstractMatrix{<:Number})
+function UniformPTMPO_from_GKSL(delta_t::Real, H::AbstractMatrix{<:Number}, L_ops, ρ_b::AbstractMatrix{<:Number})
     GKSL = im * kron(transpose(H), Matrix(I, size(H))) - im * kron(Matrix(I, size(H)), H)
     Id = Matrix(I, size(H))
     for l in L_ops
         @assert size(l) == size(H) "Jump operator has invalid shape."
         GKSL += kron(transpose(l'), l) - 0.5 * kron(transpose(l' * l), Id) - 0.5 * kron(Id, l' * l)
     end
-    return UniformPTMPO_from_channel(delta_t, exp(GKSL * delta_t), ρ_0)
+    return UniformPTMPO_from_channel(delta_t, exp(GKSL * delta_t), ρ_b)
 end
 
 
@@ -247,7 +247,7 @@ end
 """
     evolve(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::Int; h_s::Union{Nothing, AbstractMatrix{<:Number}, Function}=nothing, return_full::Bool=false)
 
-Compute the time evolution for `n` time steps with initial state `ρ_0` (density matrix). `h_s` can be an additional system Hamiltonian (may also be a time-dependent Hamiltonian).
+Compute the time evolution for `n` time steps with initial state `ρ_0`, either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`. `h_s` can be an additional system Hamiltonian (may also be a time-dependent Hamiltonian).
 
 The function simply returns a vector of density matrices at each time step. With `return_full=true` it returns instead the full system-bath state after the last step, a `bond_dim(pt) × s_dim^2` matrix, which can be passed again as `ρ_0`.
 
@@ -445,7 +445,7 @@ end
     two_point_correlations(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n_1::Int, n_2::Int, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}; h_s::Union{Nothing,AbstractMatrix{<:Number},Function} = nothing)
 
 
-Calculate the two-time correlation function ``⟨o₂(t+s)o₁(s)⟩`` for operators `o_1`, `o_2`. `h_s` is the system Hamiltonian, `n_1` is the number of initial time steps where `s = pt.delta_t * n_1` and `n_2` the number of evolution time steps `t = pt.delta_t * n_2`. Returns the correlation function for all `n <= n_2`. By default, the operators are left acting (Keldysh "+" contour). For right acting operators directly provide the superoperators.
+Calculate the two-time correlation function ``⟨o₂(t+s)o₁(s)⟩`` for operators `o_1`, `o_2`. `h_s` is the system Hamiltonian, `n_1` is the number of initial time steps where `s = pt.delta_t * n_1` and `n_2` the number of evolution time steps `t = pt.delta_t * n_2`. Returns the correlation function for all `n <= n_2`. By default, the operators are left acting (Keldysh "+" contour). For right acting operators directly provide the superoperators. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
 
 
     two_point_correlations(pt::UniformPTMPO, n::Int, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}; h_s::Union{Nothing,AbstractMatrix{<:Number},Function} = nothing)
@@ -542,7 +542,7 @@ compute the process tensor in canonical (Liouville-space) basis for intervention
 T[(μ^1_I,μ^1_O),(μ^2_I,μ^2_O),...,μ^N_I]
 ```
 
-where `N=length(n)` and ``μ^i_{I/O}=1...d^2``. The trivial output index for the last time step is omitted. If no initial state is provided, the output index for the initial state is included as a first index. To convert a process tensor of this form to choi representation, use `pt_to_choi`. See [Pollock et.al., Phys. Rev. A 97, 012127 (2018)] for details.
+where `N=length(n)` and ``μ^i_{I/O}=1...d^2``. The trivial output index for the last time step is omitted. If no initial state is provided, the output index for the initial state is included as a first index. To convert a process tensor of this form to choi representation, use `pt_to_choi`. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`. See [Pollock et.al., Phys. Rev. A 97, 012127 (2018)] for details.
 """
 function process_tensor(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::AbstractVector{<:Int}; h_s::Union{Nothing,AbstractMatrix{<:Number},Function}=nothing)
     @assert all(diff(n) .> 0) "Intervention time steps n must be ordered."
@@ -621,7 +621,7 @@ Directly compute the half-sided fourier transform of the two point function ``c(
 
     two_point_correlations_fourier(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
 
-If no initial state is passed then this computes the stationary correlation function.
+If no initial state is passed then this computes the stationary correlation function. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
 
 This function accepts both superoperators and normal operators. Normal operators are always interpreted as left-acting. For right-acting operators, provide the corresponding superoperator `o_right = kron(transpose(o), I(size(o, 1)))`.
 """
@@ -660,7 +660,7 @@ end
     two_point_correlations_fourier_schur(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}} = nothing)
 
 
-Same as `two_point_correlations_fourier` but using Schur decomposition instead of diagonalization. More costly but guaranteed stability. Requires initial state as argument. 
+Same as `two_point_correlations_fourier` but using Schur decomposition instead of diagonalization. More costly but guaranteed stability. Requires initial state as argument. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
 """
 function two_point_correlations_fourier_schur(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
     (size(o_1) == (pt.s_dim, pt.s_dim)) && (o_1 = kron(I(pt.s_dim), o_1))
@@ -707,7 +707,7 @@ end
 
 Directly compute the half-sided fourier transform of the three point function `R(t, s) = ⟨o_3(t)o_2(s)o_1(0)⟩` evaluated at frequencies `ω_12` (time `s`) and `ω_23` (time `t`). 
 
-The operators must be given as superoperators of size `s_dim^2 × s_dim^2` (for a left-acting operator `o`, use `kron(I(size(o, 1)), o)`). The result is a matrix with rows indexed by `ω_23` and columns by `ω_12`; the current implementation requires `ω_12` and `ω_23` to have the same length.
+The operators must be given as superoperators of size `s_dim^2 × s_dim^2` (for a left-acting operator `o`, use `kron(I(size(o, 1)), o)`). The result is a matrix with rows indexed by `ω_23` and columns by `ω_12`; the current implementation requires `ω_12` and `ω_23` to have the same length. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
 
 
     three_point_correlations_fourier(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, ω_23::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
@@ -729,7 +729,7 @@ end
 
 Directly compute the half-sided fourier transform of the four point correlation function R(t, τ) = ⟨o_4(t)o_3(τ+T)o_2(τ)o_1(0)⟩ evaluated at frequencies ω_12 (τ) and ω_34 (t), with waiting time T (n_23 time-steps).
 
-The operators must be given as superoperators of size `s_dim^2 × s_dim^2` (for a left-acting operator `o`, use `kron(I(size(o, 1)), o)`). The result is a matrix with rows indexed by `ω_34` and columns by `ω_12`; the current implementation requires `ω_12` and `ω_34` to have the same length.
+The operators must be given as superoperators of size `s_dim^2 × s_dim^2` (for a left-acting operator `o`, use `kron(I(size(o, 1)), o)`). The result is a matrix with rows indexed by `ω_34` and columns by `ω_12`; the current implementation requires `ω_12` and `ω_34` to have the same length. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
 
 
     four_point_correlations_fourier(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, o_4::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, n_23::Int, ω_34::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
@@ -812,15 +812,15 @@ end
 
 
 """
-    floquet_process_tensor(pt::UniformPTMPO, h_s::Function, Δt::Real)
+    floquet_process_tensor(pt::UniformPTMPO, h_s::Function, T::Real)
 
-Construct a Floquet process tensor from a uniform PT-MPO and a periodic system Hamiltonian `h_s`. The period is `Δt`. 
+Construct a Floquet process tensor from a uniform PT-MPO and a periodic system Hamiltonian `h_s`. The period is `T`. 
 """
-function floquet_process_tensor(pt::UniformPTMPO, h_s::Function, Δt::Real)
+function floquet_process_tensor(pt::UniformPTMPO, h_s::Function, T::Real)
     @assert size(h_s(0.0)) == (pt.s_dim, pt.s_dim) "System Hamiltonian has inconsistent dimensions."
-    m = round(Int, Δt / pt.delta_t) # find closest commensurate
-    if !(Δt / (pt.delta_t * m) ≈ 1)
-        pt = pt^(Δt / (pt.delta_t * m)) # change process tensor time step to be commensurate
+    m = round(Int, T / pt.delta_t) # find closest commensurate
+    if !(T / (pt.delta_t * m) ≈ 1)
+        pt = pt^(T / (pt.delta_t * m)) # change process tensor time step to be commensurate
     end
     qptf = I(size(pt.q, 1) * size(pt.q, 2))
     #TODO: add an option for specifying Floquet gauge
@@ -829,7 +829,7 @@ function floquet_process_tensor(pt::UniformPTMPO, h_s::Function, Δt::Real)
         u2 = local_channel((pt.delta_t * (i - 0.5), pt.delta_t * (i)), h_s)
         qptf = reshape((u2 * pt * u1).q, size(qptf)) * qptf
     end
-    return UniformPTMPO(pt.s_dim, Δt, reshape(qptf, size(pt.q)), pt.v_r, pt.v_l)
+    return UniformPTMPO(pt.s_dim, T, reshape(qptf, size(pt.q)), pt.v_r, pt.v_l)
 end
 
 
