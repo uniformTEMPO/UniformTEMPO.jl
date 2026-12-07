@@ -24,4 +24,5 @@ end
 
 @testset "process_tensors" begin
     include("process_tensors/t02_constructors.jl")
+    include("process_tensors/t03_trivial_process_tensor.jl")
 end

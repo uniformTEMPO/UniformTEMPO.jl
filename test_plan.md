@@ -114,15 +114,16 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 
 **T03: Trivial process tensor and constant system Hamiltonian** *(Unit)*
 - Covers: `UniformPTMPO(s_dim, Δt)`, `bond_dim`, `include_system_hamiltonian`, `evolve` with constant `h_s`.
-- Setup: trivial process tensor; random Hermitian `h_s` for d = 2 and d = 3.
+- Setup: trivial process tensor; random Hermitian `h_s` and random ρ₀ for d = 2 and d = 3; Δt = 0.1, n = 50.
 - Reference: `e^{−iHt} ρ e^{iHt}`. The symmetric splitting is exact here.
 - Checks:
-  - Dynamics match at all steps.
-  - `bond_dim == 1` and `pt(path) == 1`.
+  - Dynamics match at all steps, both with `evolve(...; h_s)` and with `include_system_hamiltonian(pt, h_s)` evolved without `h_s` (bond dimension still 1).
+  - `bond_dim == 1`, `s_dim`, `delta_t`, and `pt(path) == 1`.
   - `include_system_hamiltonian(pt, nothing) === pt`.
-  - `return_full` returns the final state with shape `(1, d²)`.
-  - The assertions on Δt ≤ 0 and on a wrongly sized `h_s` fire.
-- Tolerance: floating point.
+  - `return_full` returns the final state with shape `(1, d²)`, equal to `transpose(vec(ρ(t)))`.
+  - The assertions on Δt ≤ 0 and on a wrongly sized `h_s` fire, in both `include_system_hamiltonian` and `evolve`.
+- Tolerance: atol 1e-10 on the Frobenius norm. The observed error over seeds 1–20 is at most 2.4e-14.
+- Done: `test/process_tensors/t03_trivial_process_tensor.jl`. No findings.
 
 **T04: `evolve` with a time-dependent Hamiltonian converges at second order** *(Unit)*
 - Covers: `evolve(...; h_s::Function)` and the basic midpoint `local_channel`.
