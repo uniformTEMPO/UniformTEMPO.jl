@@ -53,3 +53,47 @@ Found in the consistency scan before T01 (`test_plan.md` §8.8, items C1, C3, C9
 UniformPTMPO_from_GKSL(delta_t::Real, H::AbstractMatrix{<:Number}, L_ops, ρ_b::AbstractMatrix{<:Number})
 floquet_process_tensor(pt::UniformPTMPO, h_s::Function, T::Real)
 ```
+
+## B03: Diagonal tile of `compute_η` loses relative accuracy at small Δt (minor)
+Found in T01 (`test(T01): compute_η and exact_gaussian_influence against closed forms`). Status: open, [issue #3](https://github.com/uniformTEMPO/UniformTEMPO.jl/issues/3); tracked by `@test_broken` in T01.
+
+**Problem.** At `src/unitempo_base.jl:36–37` the diagonal tile η₁ = ∫₀^Δt dt₁ ∫₀^t₁ dt₂ α(t₁−t₂) is a 2D cubature over the square, with the integrand set to zero below the diagonal and `abstol=1e-7`:
+```julia
+eta[i] = (hcubature_v(bcf_mod_re, [(i - 1) * delta_t, 0], [(i) * delta_t, delta_t], abstol=1e-7))[1]
+eta[1] += im * (hcubature_v(bcf_mod_im, [0, 0], [delta_t, delta_t], abstol=1e-7))[1]
+```
+The discontinuity slows convergence, and η₁ ≈ α(0)Δt²/2 shrinks with Δt, so the relative error grows: 3.6e-5 at Δt = 0.1, 2.4e-3 at Δt = 0.01. The pure-dephasing coherence at t = 10 is off by 1.2e-4 at Δt = 0.01, more than at Δt = 0.1 (1.6e-5).
+
+**Fix.** Proposed in #3, not applied: the same tile as a smooth 1D integral, η₁ = ∫₀^Δt dτ (Δt − τ) α(τ):
+```julia
+val, _ = hquadrature_v(2, tile_1, 0, delta_t; reltol=1e-10, error_norm=Cubature.L2)
+```
+
+## B04: `Pkg.test()` fails because no test dependencies are declared (minor)
+Found in T01 (`test(T01): compute_η and exact_gaussian_influence against closed forms`). Status: fixed in T01.
+
+**Problem.** `Project.toml` had no `[extras]` and `[targets]`, so `Pkg.test()` stopped with `Package Test not found`; the suite only ran as `julia --project=. test/runtests.jl`.
+
+**Fix.** Test dependencies declared (decision D2 in `test_plan.md`):
+```toml
+[extras]
+ITensors = "9136182c-28ba-11e9-034c-db9fb085ebd5"
+OrdinaryDiffEq = "1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["ITensors", "OrdinaryDiffEq", "Random", "SpecialFunctions", "Test"]
+```
+
+## B05: Undocumented return length of `compute_η` and path index convention (minor)
+Found in T01 (`test(T01): compute_η and exact_gaussian_influence against closed forms`; item C15 of `test_plan.md` §8.8). Status: fixed in T01.
+
+**Problem.** `compute_η(bcf, delta_t, n)` returns `n + 1` tiles, which its docstring did not say. The path index of `pt(μ_path)` and of `exact_gaussian_influence(…, ν_path)` was undocumented, and the two used different names.
+
+**Fix.** The docstrings define the tiles, the `n + 1` length and the index `μ = i + (j - 1) * d` for `ρ[i, j]`; `ν_path` is renamed to `μ_path` (positional, no call changes):
+```julia
+exact_gaussian_influence(s::AbstractMatrix{<:Number}, delta_t::Real, bcf::Function, μ_path::AbstractVector{<:Int})
+```
+The argument order of `compute_η`, which differs from `uniTEMPO`, is kept so that existing scripts do not break.

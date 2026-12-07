@@ -10,7 +10,7 @@ include("uniform_MPS.jl")
     UniformPTMPO(s_dim::Int, delta_t::Real, q::AbstractArray{<:Number,4}, v_r::AbstractVector{<:Number}, v_l::Transpose{<:Number,<:AbstractVector})
     UniformPTMPO(s_dim::Int, delta_t::Real)
 
-a struct representing a Uniform process tensor MPO. The second constructor generates a trivial process tensor. 
+a struct representing a Uniform process tensor MPO. The second constructor generates a trivial process tensor. Calling `pt(μ_path)` evaluates the process tensor along a path of system Liouville indices, `μ = i + (j - 1) * s_dim` for `ρ[i, j]` (column-major).
 
 # Fields
 - `s_dim` system dimension

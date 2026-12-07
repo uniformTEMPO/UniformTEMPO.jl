@@ -85,13 +85,15 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 
 **T01: `compute_η` and `exact_gaussian_influence` against closed forms** *(Unit)*
 - Covers: `UniformTEMPO.compute_η`, `UniformTEMPO.exact_gaussian_influence`.
-- Setup: exponential BCF with g = 0.5, κ = 1, Ω = 1; Δt ∈ {0.1, 0.05}; n = 50.
+- Setup: exponential BCF with g = 0.5, κ = 1, Ω = 1; Δt ∈ {0.1, 0.05, 0.01} (0.01 is the small-Δt case for K11); n = 50.
 - Reference: the closed forms for η₁, η_k and Φ (section 3).
 - Checks:
-  - `compute_η(bcf, Δt, n)` matches η₁…η_{n+1}.
+  - `compute_η(bcf, Δt, n)` returns n+1 values that match η₁…η_{n+1}.
   - `exact_gaussian_influence(σz, Δt, bcf, path)` equals `exp(−4 Re Φ(nΔt))` for the constant coherence path (index 3 = `ρ[1,2]`).
-  - It equals 1 for the constant population path.
-- Tolerance: η from the `hcubature` abstol (1e-7); the influence follows from it through the sum over tiles.
+  - It equals 1 for the constant population paths.
+  - With s = diag(1, 0), the coherence path gives `exp(−Φ(nΔt))`, which probes the imaginary part of η.
+  - With s = σz, a path in `ρ[1,1]` up to t₁ and in `ρ[1,2]` afterwards gives `exp(−4 Re Φ(t−t₁) − 4i Im[Φ(t) − Φ(t₁) − Φ(t−t₁)])`. This checks the population–coherence term and the time ordering.
+- Tolerance: η from the `hcubature` abstol (1e-7 per real and imaginary part); the influence follows from it through the sum over tiles, |Δexponent| ≤ 4·2e-7·n(n+1)/2. The relative accuracy of η₁ (rtol 1e-8) is a `@test_broken` until issue #3 (B03, K11) is resolved.
 
 **T02: Constructors from a Hamiltonian or GKSL generator against exact joint evolution** *(Unit)*
 - Covers: `UniformTEMPO.UniformPTMPO_from_hamiltonian`, `UniformTEMPO.UniformPTMPO_from_GKSL` and, through both, `UniformTEMPO.UniformPTMPO_from_channel`.
@@ -445,9 +447,9 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 |---|---|---|---|
 | K2 | Loading OrdinaryDiffEq switches the global `local_channel` backend for the whole session, so test order matters. This is intended, per `docs/src/troubleshooting.md`, but it is a hazard for the test suite. | `ext/UniTEMPOOrdinaryDiffEqExt.jl:20` | T27 (D3) |
 | K4 | `combine_no_trotter` is marked as untested. | `uniform_process_tensors.jl:132` | T24 |
-| K5 | `Pkg.test()` fails: `Project.toml` declares no test dependencies. Confirmed. | `Project.toml` | T01 (D2) |
+| K5 | `Pkg.test()` fails: `Project.toml` declares no test dependencies. Confirmed; fixed in T01 (B04). | `Project.toml` | T01 (D2) |
 | K6 | `examples/spin_boson_fdt.jl` evaluates the FDT at −ω; the convention derived in T23 suggests +ω. | example | T23 |
-| K11 | `compute_η` uses an absolute `hcubature` tolerance of 1e-7, while η scales with Δt². At Δt = 0.01 the relative accuracy could drop to about 1e-3. | `unitempo_base.jl:36–40` | T01 (add a small-Δt case) |
+| K11 | `compute_η` uses an absolute `hcubature` tolerance of 1e-7, while η scales with Δt². Confirmed in T01 for the diagonal tile η₁ only (relative error 2.4e-3 at Δt = 0.01); the square tiles are accurate to about 1e-14. Open as issue #3 (B03), tracked by `@test_broken`. | `unitempo_base.jl:36–37` | T01 |
 | K12 | The ODE backend uses the `Tsit5` default tolerances (reltol 1e-3), which may be less accurate than the midpoint rule it replaces. | `ext/UniTEMPOOrdinaryDiffEqExt.jl:15` | T27 |
 | K13 | `docs/src/troubleshooting.md` says the Trotter error is linear without OrdinaryDiffEq; the midpoint rule in `local_channel` should give second order. | docs | T04 |
 | K14 | The ITensors extension `@eval`s a constant and an export into `UniformTEMPO` from its `__init__`; check for warnings and precompilation problems. | `ext/UniTEMPOITensorsExt.jl:36–41` | T26 |

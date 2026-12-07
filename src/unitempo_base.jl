@@ -10,7 +10,7 @@ import KrylovKit.eigsolve
 """
     compute_η(bcf::Function, delta_t::Real, n::Int)
 
-Compute the discretized bath correlation function for the complex function `bcf` and `n` time steps `delta_t`.
+Compute the discretized bath correlation function for the complex function `bcf` with time step `Δt = delta_t`. Returns the `n + 1` values `η[1], …, η[n+1]`: the diagonal (triangle) tile `η[1] = ∫₀^Δt dt₁ ∫₀^t₁ dt₂ bcf(t₁ - t₂)` and the square tiles `η[k] = ∫_{(k-1)Δt}^{kΔt} dt₁ ∫₀^Δt dt₂ bcf(t₁ - t₂)` for `k ≥ 2`.
 """
 function compute_η(bcf::Function, delta_t::Real, n::Int)
     function bcf_re(t, v)
@@ -586,17 +586,19 @@ end
 
 
 """
-    exact_gaussian_influence(s::AbstractMatrix{<:Number}, delta_t::Real, bcf::Function, ν_path::AbstractVector{<:Int})
+    exact_gaussian_influence(s::AbstractMatrix{<:Number}, delta_t::Real, bcf::Function, μ_path::AbstractVector{<:Int})
 
 Evaluate the exact Gaussian influence functional along a given path. This only works in the case of a single diagonal coupling operator. Can be used as a benchmark to check convergence.
+
+`μ_path[k]` is the Liouville index of the system density matrix element at time step `k`, `μ = i + (j - 1) * d` for `ρ[i, j]` (column-major), as in `pt(μ_path)` for a `UniformPTMPO`.
 """
-function exact_gaussian_influence(s::AbstractMatrix{<:Number}, delta_t::Real, bcf::Function, ν_path::AbstractVector{<:Int})
+function exact_gaussian_influence(s::AbstractMatrix{<:Number}, delta_t::Real, bcf::Function, μ_path::AbstractVector{<:Int})
     @assert s' == s "coupling operator `s` must be hermitian"
     @assert s == diagm(diag(s)) "coupling operator `s` must be diagonal for this function to work."
     s_vals = diag(s)
     s_dim = length(s_vals)
     ν_dim = s_dim^2 + 1
-    η = compute_η(bcf, delta_t, length(ν_path) + 1)
+    η = compute_η(bcf, delta_t, length(μ_path) + 1)
     s_diff = zeros(ComplexF64, ν_dim)
     s_sum = zeros(ComplexF64, ν_dim)
     for ν in 1:(ν_dim-1)
@@ -605,11 +607,11 @@ function exact_gaussian_influence(s::AbstractMatrix{<:Number}, delta_t::Real, bc
         s_sum[ν] = s_vals[j] + s_vals[i]
     end
 
-    n = length(ν_path)
+    n = length(μ_path)
 
     # this computes the exact value
-    s_diff_path = [s_diff[ν_path[i]] for i in eachindex(ν_path)]
-    s_sum_path = [s_sum[ν_path[i]] for i in eachindex(ν_path)]
+    s_diff_path = [s_diff[μ_path[i]] for i in eachindex(μ_path)]
+    s_sum_path = [s_sum[μ_path[i]] for i in eachindex(μ_path)]
     exponent = ComplexF64(0)
     for s in 1:n, v in 1:s
         exponent += -s_diff_path[s] * real(η[1+s-v]) * s_diff_path[v] - im * s_diff_path[s] * imag(η[1+s-v]) * s_sum_path[v]
