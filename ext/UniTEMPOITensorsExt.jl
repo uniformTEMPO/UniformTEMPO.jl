@@ -8,7 +8,7 @@ using LinearAlgebra
 """
     UniformPTMPOITensor
 
-A struct representing a UniformPTMPO but with ITensors. System indices are in Liouville space by default via Julias generic column-major ordering.
+A struct representing a UniformPTMPO but with ITensors. System indices are in Liouville space by default via Julia's generic column-major ordering.
 To convert the Liouville index to a pair of site indices use the `cmb` tensor, i.e. `q_hilbert_space = pt.q * pt.cmb * pt.cmb`.
 """
 struct UniformPTMPOITensor
@@ -22,7 +22,6 @@ end
 
 function UniformTEMPO.to_ITensor(pt::UniformPTMPO; tags=[])
     i_s = Index(pt.s_dim^2, tags=join(["LiouvilleSite", tags...], ","))
-    i_s
     i_a = Index(bond_dim(pt), tags=join(["AuxBathSite", tags...], ","))
     q_it = ITensor(pt.q, i_a', i_s', i_a, i_s)
     v_l_it = ITensor(pt.v_l[:], i_a)

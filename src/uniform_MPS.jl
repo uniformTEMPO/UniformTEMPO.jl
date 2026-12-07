@@ -1,4 +1,4 @@
-# Canonical forms and SVD truncation for (unnormalized) uniform matrix product states according to [Vanderstraeten, Haegeman, Verstraetem. Tangent-space methods for uniform matrix product states. SciPost Phys. Lect. Notes 7 (2019)] and [Parker, Cao, Zaletel. Local matrix product operators: Canonical form, compression, and control theory. Phys. Rev. B 102, 035147 (2020)]
+# Canonical forms and SVD truncation for (unnormalized) uniform matrix product states according to [Vanderstraeten, Haegeman, Verstraete. Tangent-space methods for uniform matrix product states. SciPost Phys. Lect. Notes 7 (2019)] and [Parker, Cao, Zaletel. Local matrix product operators: Canonical form, compression, and control theory. Phys. Rev. B 102, 035147 (2020)]
 
 using LinearAlgebra
 using TensorOperations

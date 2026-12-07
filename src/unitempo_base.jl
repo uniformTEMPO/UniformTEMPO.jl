@@ -145,7 +145,7 @@ end
 """
     degeneracy_filter(s_vals)
 
-return degeneracy filter and unique values of the vector `s_vals`. transpose(uniquevals)*filter should give back the original s_diff vector. uniquevals is sorted by absolute value in descending order.
+return degeneracy filter and unique values of the vector `s_vals`. transpose(uniquevals)*filter should give back the original `s_vals` vector. uniquevals is sorted by absolute value in descending order.
 """
 function degeneracy_filter(s_vals::AbstractVector{<:Number})
     digits = max(0, trunc(Int, -log10(eps(eltype(s_vals)) * maximum(abs, s_vals))) - 3)
@@ -281,7 +281,7 @@ Compute the process tensor for a Gaussian bath using the uniTEMPO algorithm. Ret
 # Arguments
 - `s` is the coupling operator (must be hermitian) or a list of coupling operators.
 - `delta_t` is the Trotter time step.
-- `bcf` is the bath correlation function.
+- `bcf` is the bath correlation function, a function of time; for a list of `m` coupling operators it returns an `m × m` matrix. It can also be passed as precomputed discretized values η: a vector `compute_η(bcf, delta_t, n)` for a single coupling operator, or an `n × m × m` array for a list. For non-commuting coupling operators the time step is halved internally, so the array must be computed with `delta_t / 2`.
 - `tol` is the SVD compression tolerance, determining the accuracy of the compression.
 
 # Keyword Arguments
@@ -291,11 +291,12 @@ Compute the process tensor for a Gaussian bath using the uniTEMPO algorithm. Ret
 - `cap_rank` fixes the maximum bond dimension allowed during the SVD compression. Usually it is not recommended to use this option.
 - `max_rank` is a hard limit on the bond dimension. The algorithm will throw an error if this limit is reached. 
 - `low_rank_svd` if set to true, compute the low-rank subspace first and then perform SVD on the low-rank subspace only. This can be beneficial for simulations with large system dimensions. It is recommended to set `truncation` to `:abs` when using this option to avoid issues with determining the rank based on the relative cutoff when the full singular value spectrum is not computed.
-- `svd_filtering_tol` if set to a nonzero value, use an iTEBD scheme with SVD filtering on the physical indices. The extra filtering is performed with the given tolerance. 
+- `svd_filtering_tol` if set to a nonzero value, use an iTEBD scheme with SVD filtering on the physical indices. The extra filtering is performed with the given tolerance.
+- `ftype` is the real floating point type used in the computation (default `Float64`).
 """
 function uniTEMPO(s::AbstractMatrix{<:Number}, delta_t::Real, bcf::Union{Function,Vector}, tol::Real; auto_nc::Bool=true, n_c::Int=100_000, truncation::Symbol=:rel, cap_rank::Int=100_000, low_rank_svd::Bool=false, svd_filtering_tol::Real=0, ftype::DataType=Float64, max_rank::Int=100_000)
     # this is the version for a single coupling operator, the version for multiple coupling operators is below. 
-    # TODO: Merge it with multiple coupling version. Currently multi coupling is still slower due to some extra overhead (builing i_tens).
+    # TODO: Merge it with multiple coupling version. Currently multi coupling is still slower due to some extra overhead (building i_tens).
     @assert s' == s "`s` must be hermitian"
 
     s_vals, u = eigen(Hermitian(s))
@@ -433,7 +434,7 @@ function uniTEMPO(s_ops::AbstractVector, delta_t::Real, bcf::Union{Function,Arra
     if typeof(bcf) <: Array
         n_c = minimum([size(bcf, 1), n_c])
         if !commuting
-            @warn "The coupling opertors are non-commuting which changes the time step internally by a factor of one half. Since you provided the bcf as an array, make sure that you used half of the time step delta_t for your bcf computation."
+            @warn "The coupling operators are non-commuting which changes the time step internally by a factor of one half. Since you provided the bcf as an array, make sure that you used half of the time step delta_t for your bcf computation."
         end
     end
 
@@ -500,7 +501,7 @@ function uniTEMPO(s_ops::AbstractVector, delta_t::Real, bcf::Union{Function,Arra
             else
                 rank_is_one = false
                 if !auto_nc
-                    ((k == 0) && (@warn "The memory cutoff n_c may be too small for the given rtol value. The algorithm may become unstable and inaccurate. It is recommended to increase n_c until this message does no longer appear."))
+                    ((k == 0) && (@warn "The memory cutoff n_c may be too small for the given tol value. The algorithm may become unstable and inaccurate. It is recommended to increase n_c until this message does no longer appear."))
                 end
             end
         end

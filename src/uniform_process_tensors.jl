@@ -7,7 +7,7 @@ import Base.eltype
 include("uniform_MPS.jl")
 
 """
-    UnfiromPTMPO(s_dim::Int, delta_t::Real, q::AbstractArray{<:Number,4}, v_r::AbstractVector{<:Number}, v_l::Transpose{<:Number,<:AbstractVector})
+    UniformPTMPO(s_dim::Int, delta_t::Real, q::AbstractArray{<:Number,4}, v_r::AbstractVector{<:Number}, v_l::Transpose{<:Number,<:AbstractVector})
     UniformPTMPO(s_dim::Int, delta_t::Real)
 
 a struct representing a Uniform process tensor MPO. The second constructor generates a trivial process tensor. 
@@ -28,7 +28,7 @@ a struct representing a Uniform process tensor MPO. The second constructor gener
 - `evolve` for density matrix time evolution.
 - `channel` and `choi_channel` to compute quantum channels.
 - `process_tensor` to compute process tensors.
-- `two_point_correlations`, `two_point_correlations_freq` and `susceptibility` to compute unequal time correlation functions.
+- `two_point_correlations`, `two_point_correlations_fourier` and `susceptibility` to compute unequal time correlation functions.
 - `spectrum` to compute the transfer matrix spectrum.
 - `truncate` to truncate the bond dimension of the process tensor.
 """
@@ -96,7 +96,7 @@ end
 """
     +(a::UniformPTMPO, b::UniformPTMPO)
 
-combine two Uniform PT-MPOs `a` and `b` in second order Trotter using the ACE combination scheme [Cygorek et.al., Nature Physics 18, 6 662-668 (2022)]. 
+combine two Uniform PT-MPOs `a` and `b` in second order Trotter using the ACE combination scheme [Cygorek et.al., Nature Physics 18, 662–668 (2022)]. 
 """
 function +(a::UniformPTMPO, b::UniformPTMPO)
     @assert a.s_dim == b.s_dim "system dimensions should be equal"
@@ -175,7 +175,7 @@ end
 
 
 """
-    UniformPTMPO_from_channel(delta_t::Real, Φ::AbstractArray{<:Number,4}, ρ_0::AbstractMatrix{<:Number})
+    UniformPTMPO_from_channel(delta_t::Real, Φ::AbstractMatrix{<:Number}, ρ_0::AbstractMatrix{<:Number})
 
 Create a uniform PT-MPO from a channel `Φ`. System dimension is inferred from the channel and the bath initial state `ρ_0`.
 """
@@ -202,9 +202,9 @@ end
 
 
 """
-    UniformPTMPO_from_GKSL(delta_t::Real, H::AbstractMatrix{<:Number}, ρ_0::AbstractMatrix{<:Number}, L_ops)
+    UniformPTMPO_from_GKSL(delta_t::Real, H::AbstractMatrix{<:Number}, L_ops, ρ_0::AbstractMatrix{<:Number})
 
-Create a uniform PT-MPO from a GKLS equation with Hamiltonian `H` and jump operators `L_ops`. System dimension is inferred from the Hamiltonian and the bath initial state `ρ_0`.
+Create a uniform PT-MPO from a GKSL equation with Hamiltonian `H` and jump operators `L_ops`. System dimension is inferred from the Hamiltonian and the bath initial state `ρ_0`.
 """
 function UniformPTMPO_from_GKSL(delta_t::Real, H::AbstractMatrix{<:Number}, L_ops, ρ_0::AbstractMatrix{<:Number})
     GKSL = im * kron(transpose(H), Matrix(I, size(H))) - im * kron(Matrix(I, size(H)), H)
@@ -247,13 +247,13 @@ end
 """
     evolve(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::Int; h_s::Union{Nothing, AbstractMatrix{<:Number}, Function}=nothing, return_full::Bool=false)
 
-Compute the time evolution for `n` time steps with initial state `ρ_0` (density matrix). `h_s` can be an additional systm Hamiltonian (may also be a time-dependent Hamiltonian).
+Compute the time evolution for `n` time steps with initial state `ρ_0` (density matrix). `h_s` can be an additional system Hamiltonian (may also be a time-dependent Hamiltonian).
 
-The function simply returns a vector of density matrices at each time step.
+The function simply returns a vector of density matrices at each time step. With `return_full=true` it returns instead the full system-bath state after the last step, a `bond_dim(pt) × s_dim^2` matrix, which can be passed again as `ρ_0`.
 
 # Example
 ```
-ρ_t = evolve(pt, n, ρ_0; h_s=h_s)
+ρ_t = evolve(pt, ρ_0, n; h_s=h_s)
 t_eval = collect(0:n) * pt.delta_t
 plot(t_eval, real.([tr(O * ρ_t[i]) for i in eachindex(ρ_t)])) # plot the dynamics of ⟨O⟩ = tr(O*rho)
 ```
@@ -308,7 +308,7 @@ Convert a process tensor (from the `process_tensor` function) to a Choi state. R
 ρ_{choi} = Σ_{i,i'} Y[i_0,i_1,...,i_N;i_0',i_1',...,i_N'] |i_0,i_1,...,i_N⟩ ⟨i_0',i_1',...,i_N'|
 ```
 
-where `N` in the number of iterventions. `i_0` corresponds to th^e input state (if applicable), see also the docstring for `process_tensor`. For details on the Choi mapping see [Pollock et.al., Phys. Rev. A 97, 012127 (2018)].
+where `N` is the number of interventions. `i_0` corresponds to the input state (if applicable), see also the docstring for `process_tensor`. For details on the Choi mapping see [Pollock et.al., Phys. Rev. A 97, 012127 (2018)].
 """
 function pt_to_choi(pt::AbstractArray{<:Number})
     d = trunc(Int, sqrt(size(pt, 1)))
@@ -329,7 +329,7 @@ end
 
 
 """
-    channel_to_choi(x::AbstractArray{<:Number,4})
+    channel_to_choi(x::AbstractMatrix{<:Number})
 
 Convert a channel `x` in generic basis to a choi state.
 """
@@ -406,7 +406,7 @@ end
 
 
 """
-    steadystate(pt::UniformPTMPO; h_s::AbstractMatrix{<:Number}=zeros(pt.s_dim, pt.s_dim), return_full::Bool=false, ED::Bool=false)
+    steadystate(pt::UniformPTMPO; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing, return_full::Bool=false, ED::Bool=false)
 
 Compute the steady state of a process tensor `pt`. An additional system Hamiltonian `h_s` can be specified directly for convenience.
 
@@ -428,10 +428,10 @@ end
 
 
 """
-    expect(o::AbstractArray{<:Number,2}, ρ_t::AbstractArray{<:Number,3})
+    expect(o::AbstractArray{<:Number,2}, ρ_t::AbstractVector)
     expect(o::AbstractArray{<:Number,2}, ρ::AbstractArray{<:Number,2})
 
-convenience function to compute expectation values.
+convenience function to compute expectation values. `ρ_t` is a vector of density matrices, as returned by `evolve`.
 """
 function expect(o::AbstractArray{<:Number,2}, ρ_t::AbstractVector)
     return [expect(o, ρ_t[i]) for i in eachindex(ρ_t)]
@@ -467,7 +467,7 @@ function two_point_correlations(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}
     # apply second operator and trace 
     trace_tensor = transpose(o_2) * (Matrix(I, pt.s_dim, pt.s_dim)[:])
 
-    # correlations depending on time s (n_2)
+    # correlations depending on time t (n_2)
     cf = zeros(eltype(q), n_2 + 1)
 
     # evolve to n_1 and apply first operator
@@ -542,7 +542,7 @@ compute the process tensor in canonical (Liouville-space) basis for intervention
 T[(μ^1_I,μ^1_O),(μ^2_I,μ^2_O),...,μ^N_I]
 ```
 
-where `N=length(n)` and ``μ^i_{I/0}=1...d^2``. The trivial output index for the last time step is omitted. If no initial state is provided, the output index for the initial state is included as a first index. To convert a process tensor of this form to choi representation, use `pt_tensor_to_choi`. See [Pollock et.al., Phys. Rev. A 97, 012127 (2018)] for details.
+where `N=length(n)` and ``μ^i_{I/O}=1...d^2``. The trivial output index for the last time step is omitted. If no initial state is provided, the output index for the initial state is included as a first index. To convert a process tensor of this form to choi representation, use `pt_to_choi`. See [Pollock et.al., Phys. Rev. A 97, 012127 (2018)] for details.
 """
 function process_tensor(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::AbstractVector{<:Int}; h_s::Union{Nothing,AbstractMatrix{<:Number},Function}=nothing)
     @assert all(diff(n) .> 0) "Intervention time steps n must be ordered."
@@ -583,7 +583,7 @@ end
 
 
 """
-    spectrum(pt::UniformPTMPO; h_s::AbstractMatrix{<:Number}=zeros(pt.s_dim, pt.s_dim); enforce_physical=false)
+    spectrum(pt::UniformPTMPO; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing, enforce_physical::Bool=false)
 
 Compute the spectrum of the process tensor transfer matrix for Hamiltonian `h_s` using full diagonalization. 
 
@@ -617,7 +617,7 @@ end
     two_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
 
 
-Directly compute the half-sided fourier transform of the stationary two point function ``c(t) = ⟨o_2(t)o_1(0)⟩`` evalutated at frequencies ω. 
+Directly compute the half-sided fourier transform of the two point function ``c(t) = ⟨o_2(t)o_1(0)⟩``, with the initial state `ρ_0` at time 0, evaluated at frequencies ω.
 
     two_point_correlations_fourier(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
 
@@ -691,7 +691,7 @@ end
     susceptibility(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
 
 
-Directly compute the fourier transform of the stationary susceptibility ``χ(t-s) = iΘ(t-s) ⟨[o_2(t),o_1(s)]⟩`` evalutated at frequencies `ω`.
+Directly compute the fourier transform of the stationary susceptibility ``χ(t-s) = iΘ(t-s) ⟨[o_2(t),o_1(s)]⟩`` evaluated at frequencies `ω`.
 """
 function susceptibility(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
     o_2_super = kron(I(pt.s_dim), o_2)
@@ -705,48 +705,18 @@ end
     three_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, ω_23::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
 
 
-Directly compute the half-sided fourier transform of the three point function `R(t, s) = ⟨o_3(t)o_2(s)o_1(0)⟩` evalutated at frequencies `ω_12` (time `s`) and `ω_23` (time `t`). 
+Directly compute the half-sided fourier transform of the three point function `R(t, s) = ⟨o_3(t)o_2(s)o_1(0)⟩` evaluated at frequencies `ω_12` (time `s`) and `ω_23` (time `t`). 
+
+The operators must be given as superoperators of size `s_dim^2 × s_dim^2` (for a left-acting operator `o`, use `kron(I(size(o, 1)), o)`). The result is a matrix with rows indexed by `ω_23` and columns by `ω_12`; the current implementation requires `ω_12` and `ω_23` to have the same length.
 
 
-    three_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, ω_23::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
+    three_point_correlations_fourier(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, ω_23::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
 
 Stationary version that uses the steadystate as initial state.
 """
 function three_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, ω_23::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
+    # four point function with the identity as third operator and zero waiting time
     return four_point_correlations_fourier(pt, ρ_0, o_1, o_2, Matrix(I, size(o_2)), o_3, ω_12, 0, ω_23; h_s=h_s)
-
-    # this older implementation is slow, thats why we just call the four point function with zero waiting time.
-
-    @assert size(o_1) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_1` has invalid shape."
-    @assert size(o_2) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_2` has invalid shape."
-    @assert size(o_3) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_3` has invalid shape."
-
-    γ, r = spectrum(pt; h_s=h_s, enforce_physical=false)
-    rinv = reshape(inv(r), size(r, 1), size(pt.q, 1), pt.s_dim^2)
-    r = reshape(r, size(pt.q, 1), pt.s_dim^2, size(r, 1))
-    ss = prepare_initial_state(pt, ρ_0)
-
-    c1 = zeros(eltype(pt), size(ω_12, 1), size(ω_23, 1))
-
-    # pre-compute boundaries and coefficients
-    s̃ = (ss*transpose(o_1))[:]
-    õ_3 = (I(pt.s_dim)[:]'*o_3)[:]
-    _c1k = zeros(eltype(pt), size(r, 3))
-    _c3k = zeros(eltype(pt), size(r, 3))
-
-    for k in eachindex(γ)
-        _c1k[k] = transpose((rinv[k, :, :])[:]) * s̃
-        _c3k[k] = pt.v_l * (r[:, :, k]) * õ_3
-    end
-
-    @showprogress desc = "computing the response function..." for (k1, k2) in Base.Iterators.product(eachindex(γ), eachindex(γ))
-        #_c1 = transpose((rinv[k1, :, :])[:]) * s̃
-        _c2 = transpose((rinv[k2, :, :]*o_2)[:]) * (r[:, :, k1])[:]
-        #_c3 = pt.v_l * (r[:, :, k2]) * ã
-        c1 += _c1k[k1] * _c2 * _c3k[k2] * (@. (-1) / (im * ω_23 + γ[k2])) * transpose(@. (-1) / (im * ω_12 + γ[k1]))
-    end
-
-    return c1
 end
 function three_point_correlations_fourier(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, ω_23::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
     return three_point_correlations_fourier(pt, steadystate(pt; h_s=h_s, return_full=true), o_1, o_2, o_3, ω_12, ω_23; h_s=h_s)
@@ -757,7 +727,9 @@ end
     four_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, o_4::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, n_23::Int, ω_34::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
 
 
-Directly compute the half-sided fourier transform of the four point correlation function R(t, τ) = ⟨o_4(t)o_3(τ+T)o_2(τ)o_1(0)⟩ evalutated at frequencies ω_12 (τ) and ω_34 (t), with waiting time T (n_23 time-steps). 
+Directly compute the half-sided fourier transform of the four point correlation function R(t, τ) = ⟨o_4(t)o_3(τ+T)o_2(τ)o_1(0)⟩ evaluated at frequencies ω_12 (τ) and ω_34 (t), with waiting time T (n_23 time-steps).
+
+The operators must be given as superoperators of size `s_dim^2 × s_dim^2` (for a left-acting operator `o`, use `kron(I(size(o, 1)), o)`). The result is a matrix with rows indexed by `ω_34` and columns by `ω_12`; the current implementation requires `ω_12` and `ω_34` to have the same length.
 
 
     four_point_correlations_fourier(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, o_4::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, n_23::Int, ω_34::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
@@ -772,7 +744,7 @@ function four_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{
     @assert size(o_3) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_3` has invalid shape."
     @assert size(o_4) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_4` has invalid shape."
     @assert size(h_s) == (pt.s_dim, pt.s_dim) "Hamiltonian has invalid shape."
-    @assert size(ω_12) == size(ω_34) "Frequency arrays `ω_12` and `ω_34` have different lenghts. Current implementation requires the same number of sampling points."
+    @assert size(ω_12) == size(ω_34) "Frequency arrays `ω_12` and `ω_34` have different lengths. Current implementation requires the same number of sampling points."
 
     γ, r = spectrum(pt; h_s=h_s, enforce_physical=false)
 
@@ -851,7 +823,7 @@ function floquet_process_tensor(pt::UniformPTMPO, h_s::Function, Δt::Real)
         pt = pt^(Δt / (pt.delta_t * m)) # change process tensor time step to be commensurate
     end
     qptf = I(size(pt.q, 1) * size(pt.q, 2))
-    #TODO: add an option for specifing Floquet gauge
+    #TODO: add an option for specifying Floquet gauge
     for i in 1:m
         u1 = local_channel((pt.delta_t * (i - 1), pt.delta_t * (i - 0.5)), h_s)
         u2 = local_channel((pt.delta_t * (i - 0.5), pt.delta_t * (i)), h_s)
@@ -897,7 +869,7 @@ end
 """
     new_rank(s::AbstractVector{<:Real}, tol::Real, truncation::Symbol; cap_rank::Int=100_000)
 
-Find a new rank for truncating ordered singular values `s` at a tolerance `tol` with truncation scheme `truncation`. Available are relative `:rel` and absolute `:àbs`.
+Find a new rank for truncating ordered singular values `s` at a tolerance `tol` with truncation scheme `truncation`. Available are relative `:rel` and absolute `:abs`.
 """
 function new_rank(s::AbstractVector{<:Real}, tol::Real, truncation::Symbol; cap_rank::Int=100_000)
     if truncation == :rel
@@ -931,7 +903,7 @@ end
 """
     triangular_combine(pt1::UniformPTMPO, pt2::UniformPTMPO, tol)
 
-Add two environments while keeping only dominant singular values via preselection, as in [Cygorek et.al., Phys. Rev. Research 6, 043203 (2024)]. Requires doing an orthogonalization first.
+Add two environments while keeping only dominant singular values via preselection, as in [Cygorek et.al., Phys. Rev. Research 6, 043203 (2024)]. Both process tensors are orthogonalized internally.
 """
 function triangular_combine(pt1::UniformPTMPO, pt2::UniformPTMPO, tol)
     @assert pt1.delta_t == pt2.delta_t "time steps should be equal"
