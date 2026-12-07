@@ -1,6 +1,6 @@
 # UniformTEMPO.jl test plan (SciPost Codebases submission)
 
-Branch `test/2-scipost`, drafted 2026-12-07 against commit `da3dd91`. Status: **draft for discussion**.
+Branch `test/2-scipost`, drafted 2026-12-07 against commit `da3dd91`. Status: **reviewed 2026-12-07**; the decisions are in sections 8.7 and 9.
 
 This document is the specification for the preliminary test suite. Each entry gives everything needed to implement it: the functions covered, the setup, the reference it is compared against, the checks and where the tolerances come from. Tests are listed in the order they are to be implemented.
 
@@ -268,6 +268,8 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
   - `evolve` at long times approaches the same state.
 - Tolerance: Trotter O(Δt²).
 
+> **T18–T20, T23 and T25 wait for decision D5** (notation of the multi-time correlation functions, and possibly a general multi-time correlation function). Their setup and checks below may change once D5 is settled.
+
 **T18: Two-time correlations against the quantum regression theorem** *(Benchmark)*
 - Covers: `two_point_correlations` in its transient and stationary forms, with constant and time-dependent `h_s`, and with operators given as superoperators.
 - Setup: the T16 model; `o₁ = σx`, `o₂ = σz`; also a right-acting `o₁` passed as a superoperator.
@@ -487,12 +489,15 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 | v | `unitempo_base.jl:503` | warning says "rtol value"; the single-operator version says "tol value" |
 | w | `uniform_MPS.jl:1` | "Verstraetem" → "Verstraete" |
 | x | `ext/UniTEMPOITensorsExt.jl:11` | "Julias" → "Julia's" |
+| y | `uniform_process_tensors.jl:311` | "where `N` in the number" → "is the number" |
+| z | `uniform_process_tensors.jl:545` | `μ^i_{I/0}` → `μ^i_{I/O}` |
 
 ### 8.5 Comments and leftovers (no behaviour change)
 
 - `uniform_process_tensors.jl:718–749`: unreachable old implementation after `return` in `three_point_correlations_fourier`.
 - `ext/UniTEMPOITensorsExt.jl:25`: stray `i_s` statement.
 - Comment typos: "builing" (`unitempo_base.jl:298`), "thats" (`uniform_process_tensors.jl:718`), "specifing" (`:854`). The comment "time s (n_2)" at `:470` should say t.
+- Warning text: "opertors" (`unitempo_base.jl:436`).
 
 ### 8.6 Outside this branch's scope (for the docs branch)
 
@@ -502,8 +507,10 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 ### 8.7 How these are fixed
 
 - **Decided (2026-12-07):** all fixes, docstrings included, are made on this branch; the docs branch is created only after the test suite is complete. Files under `docs/` stay untouched, or are touched minimally.
-- **Proposed, pending approval:** sections 8.4–8.5 (docstrings, typos, leftover code) in one cleanup commit before T01, logged as a single `bug.md` entry of about one page. Not implemented yet.
-- **Proposed, pending approval:** sections 8.1 and 8.3 are fixed inside the test that exposes them: the test fails first, the fix is approved, and it goes into that test's commit with its `bug.md` entry. Section 8.2 items are checked in their tests and reported only if confirmed.
+- **Decided (2026-12-07):** sections 8.4–8.5 (docstrings, typos, leftover code) are fixed in one cleanup commit before T01, logged as a single `bug.md` entry (B01) of about one page. Docstrings of the multi-time correlation functions get only the fixes listed in 8.4; their notation is left to D5.
+- **Decided (2026-12-07):** sections 8.1 and 8.3 are fixed inside the test that exposes them: the test fails first, the fix is approved, and it goes into that test's commit with its `bug.md` entry. Section 8.2 items are checked in their tests and reported only if confirmed.
+- **Decided (2026-12-07):** K7 (`truncate`) is settled at T07.
+- **Decided (2026-12-07):** after the cleanup commit, a second scan checks that similar functions take their arguments in a consistent way (order, names, accepted types, defaults), to remove ambiguities. Its results are reported before T01 and recorded here as section 8.8.
 
 ## 9. Decisions
 
@@ -511,5 +518,6 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 |---|---|---|
 | D1 | Shared exact-reference helpers: one file, `test/exact_references.jl`, with about six small documented functions (`bdestroy`, `lindbladian`, `ptrace_bath`, `exact_evolution`, `exact_steadystate`, superoperator builders). This is an exception to the "no helpers" rule. | **accepted** |
 | D2 | Test dependencies: add `[extras]` and `[targets]` to `Project.toml` with `Test`, `Random`, `SpecialFunctions`, `ITensors` and `OrdinaryDiffEq`, together with T01. This also fixes K5. | **accepted** |
-| D3 | Isolating the extension tests (K2): a separate `julia` process, or running them last and restoring the backend afterwards. | open, settle before P3 |
-| D4 | File layout: T01 and T12–T14 in `test_unitempo.jl`; T02–T11 and T25 in `test_uniform_process_tensors.jl`; T15–T24 in a new physics-benchmark file; T26–T27 in a new `test_extensions.jl`. | under discussion |
+| D3 | Isolating the extension tests (K2): a separate `julia` process, or running them last and restoring the backend afterwards. The lean is the second. | open, settle at P3 |
+| D4 | File layout: T01 and T12–T14 in `test_unitempo.jl`; T02–T11 and T25 in `test_uniform_process_tensors.jl`; T15–T24 in a new `test_physics_benchmarks.jl` ("benchmark" in Julia usually means timing); T26–T27 in a new `test_extensions.jl`. | **accepted** |
+| D5 | Multi-time correlations, in time and in frequency (`two_point_correlations`, `two_point_correlations_fourier`, `two_point_correlations_fourier_schur`, `susceptibility`, `three_point_correlations_fourier`, `four_point_correlations_fourier`): unify their notation and possibly implement a general multi-time correlation function. Known points: the docstrings mix absolute times and time intervals (`⟨o_4(t)o_3(τ+T)o_2(τ)o_1(0)⟩`, while the transforms run over the intervals between operators); the three-point function names its second frequency `ω_23`, the four-point one `ω_34`; the two-point functions accept plain operators, the three- and four-point ones only superoperators; there is no time-domain three- or four-point function. | open, settle before T18 |
