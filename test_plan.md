@@ -97,13 +97,18 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 
 **T02: Constructors from a Hamiltonian or GKSL generator against exact joint evolution** *(Unit)*
 - Covers: `UniformTEMPO.UniformPTMPO_from_hamiltonian`, `UniformTEMPO.UniformPTMPO_from_GKSL` and, through both, `UniformTEMPO.UniformPTMPO_from_channel`.
-- Setup:
-  - (a) Qubit plus a qubit bath, random Hermitian 4×4 `H`, random bath state.
-  - (b) Qubit plus a pseudomode, κ = 1, Ω = 1, g = 0.5, Nb = 6.
-  - In both, the system Hamiltonian is inside `H` and `evolve` is called without `h_s`.
-- Reference: `Tr_B[e^{−iHt}(ρ_S⊗ρ_B)e^{iHt}]` for (a) and the pseudomode exact dynamics for (b).
-- Checks: `evolve(pt, ρ_S, n)` equals the reference at all steps; `bond_dim` = (bath dim)².
-- Tolerance: floating point, since the propagator is exact (no Trotter splitting).
+- Setup (Δt = 0.1, n = 50; the system Hamiltonian is inside `H` and `evolve` is called without `h_s`):
+  - (a) Qutrit plus a qubit bath, random Hermitian 6×6 `H`, random system and bath states. The dimensions are unequal, so a swap of system and bath indices cannot go unnoticed.
+  - (b) Qubit plus a pseudomode, with the T16 model: `s = σx`, `h_s = 0.2σz + 0.4σy`, κ = 1, Ω = 1, g = 0.5, Nb = 6, mode in the vacuum.
+  - (c) Rejected inputs: a 4×4 bath state for a 6×6 `H`, and Δt ≤ 0 (B06).
+- Reference: `Tr_B[e^{−iHt}(ρ_S⊗ρ_B)e^{iHt}]` for (a) and `Tr_B[e^{𝓛t}(ρ_S⊗|0⟩⟨0|)]` for (b). 𝓛 is built from the master equation by `lindbladian` in `test/exact_references.jl` (D1), not from Kronecker identities.
+- Checks:
+  - `evolve(pt, ρ_S, n)` equals the reference at all steps.
+  - `bond_dim` = (bath dim)², `s_dim` and `delta_t`.
+  - In (a), the `return_full` state equals the exact joint state in the process-tensor layout (rows: bath Liouville index, columns: system Liouville index).
+  - In (c), an `AssertionError` is raised.
+- Tolerance: atol 1e-10 on the Frobenius norm. The propagator is exact (no Trotter splitting), and the observed error over seeds 1–20 is at most 1.1e-14.
+- Done: `test/process_tensors/t02_constructors.jl`. C2 kept. B06 fixed.
 
 ### P1: Exported functions, unit tests
 
@@ -256,7 +261,7 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 
 **T16: Spin-boson model with a Lorentzian bath against the exact pseudomode solution** *(Benchmark; mirrors `examples/spin_boson.jl`)*
 - Covers: `uniTEMPO` and `evolve` with a non-commuting `h_s`.
-- Setup: `s = σx`, g = 0.5, κ = 1, Ω = 1, `h_s = 0.2σz + 0.4σy`, `ρ₀ = |+⟩⟨+|`, t = 10, `tol = 1e-10`, Δt ∈ {0.1, 0.05}.
+- Setup: `s = σx`, g = 0.5, κ = 1, Ω = 1, `h_s = 0.2σz + 0.4σy`, `ρ₀ = |+⟩⟨+|`, t = 10, `tol = 1e-12`, Δt ∈ {0.1, 0.05}. At `tol = 1e-10` the Δt = 0.05 error already contains compression error and the ratio is 2.8; at 1e-12 it is 4.0 (K19).
 - Reference: pseudomode exact dynamics.
 - Checks: the maximum error over time of the Bloch vector, with error ratio in [3, 5].
 - Tolerance: Trotter O(Δt²).
@@ -454,6 +459,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 | K13 | `docs/src/troubleshooting.md` says the Trotter error is linear without OrdinaryDiffEq; the midpoint rule in `local_channel` should give second order. | docs | T04 |
 | K14 | The ITensors extension `@eval`s a constant and an export into `UniformTEMPO` from its `__init__`; check for warnings and precompilation problems. | `ext/UniTEMPOITensorsExt.jl:36–41` | T26 |
 | K15 | Hermiticity is checked with exact equality `s' == s`, so a numerically Hermitian matrix such as `U*s*U'` is rejected. | `unitempo_base.jl:299, 408, 593` | T12(c) |
+| K19 | *Known behaviour (maintainers), not a bug.* Below some Trotter step, the `uniTEMPO` error stops falling and rises again: at a fixed `tol` the compression gets less accurate as Δt shrinks. The cause is not established; the per-step influence scales as Δt², and finite precision is one candidate. Pure dephasing (T16 bath, η₁ exact, no Trotter error, t ≤ 10): the maximum trace distance is 2e-7, 5e-9 and 2e-10 at Δt = 0.1, but 5e-3, 1e-3 and 4e-4 at Δt = 0.0025, for tol = 1e-10, 1e-12 and 1e-14. With `h_s` (the T16 model, tol 1e-14), the error falls as Δt² down to Δt ≈ 0.02 and rises below that. Shown in issue #3. Whether the compression can be improved is an open question. | `unitempo_base.jl` (`uniTEMPO`, iTEBD compression) | T16; every Δt-convergence test |
 
 ### 8.3 Error handling (minor)
 
@@ -524,7 +530,7 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 | # | Issue | Where | Proposed fix | Fixed in |
 |---|---|---|---|---|
 | C1 | `ρ_0` is the bath state in the `UniformPTMPO_from_*` constructors but the system state everywhere else; the `kron(system, bath)` ordering was not documented. | `uniform_process_tensors.jl:178–216` | Rename to `ρ_b`; state the ordering. | B02 |
-| C2 | `delta_t` is the first argument of `UniformPTMPO_from_*` but the second of `UniformPTMPO` and `uniTEMPO`; `UniformPTMPO_from_GKSL(delta_t, H, L_ops, ρ_b)` is not `from_hamiltonian(delta_t, H, ρ_b)` plus a trailing argument. | constructors | Decide whether to reorder. Reordering breaks `examples/spin_boson.jl`, `examples/jaynes_cummings.jl` and the existing assertion in `test_uniform_process_tensors.jl:30`. | T02 |
+| C2 | `delta_t` is the first argument of `UniformPTMPO_from_*` but the second of `UniformPTMPO` and `uniTEMPO`; `UniformPTMPO_from_GKSL(delta_t, H, L_ops, ρ_b)` is not `from_hamiltonian(delta_t, H, ρ_b)` plus a trailing argument. | constructors | **Kept** (decided at T02). The order is documented in the docstrings (B02); reordering would break `examples/spin_boson.jl`, `examples/jaynes_cummings.jl` and the existing assertion in `test_uniform_process_tensors.jl:30`. | T02 (done) |
 | C3 | `floquet_process_tensor(pt, h_s, Δt)`: `Δt` is the period, elsewhere the time step. | `:815` | Rename to `T`. | B02 |
 | C4 | `tol` has three meanings. `uniTEMPO` (default `:rel`) keeps singular values until their cumulative sum reaches 1−tol of the total. `truncate` keeps sᵢ/s₁ > tol. `triangular_combine` keeps s1ᵢs2ⱼ > tol·s1₁s2₁. `:abs` is relative to the largest singular value. No docstring states the criterion. | `new_rank`, `truncate`, `triangular_combine`, `uniTEMPO` | State the criterion in each docstring; decide on the name `:abs`. | T07, T13, T24 |
 | C5 | `cap_rank` silently caps the bond dimension; `max_rank` throws. Similar names, opposite behaviour. | `uniTEMPO` | Decide on clearer names or docstring wording. | T13 |
@@ -543,7 +549,7 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 
 | # | Decision | Status |
 |---|---|---|
-| D1 | Shared exact-reference helpers: one file, `test/exact_references.jl`, with about six small documented functions (`bdestroy`, `lindbladian`, `ptrace_bath`, `exact_evolution`, `exact_steadystate`, superoperator builders). This is an exception to the "no helpers" rule. | **accepted** |
+| D1 | Shared exact-reference helpers: one file, `test/exact_references.jl`, with small documented functions. This is an exception to the "no helpers" rule. Created in T02 with `annihilation` (not `bdestroy`, which would clash with the top-level `bdestroy` of `test_uniform_process_tensors.jl`), `superoperator`, `lindbladian`, `ptrace_bath`, `random_density_matrix` and `random_hermitian`. Later tests add what they need, for example `exact_steadystate`. Test files include it through a guard, `isdefined(@__MODULE__, :lindbladian) \|\| include(…)`, because a second `include` prints method-overwrite warnings under `Pkg.test()`. | **accepted** |
 | D2 | Test dependencies: add `[extras]` and `[targets]` to `Project.toml` with `Test`, `Random`, `SpecialFunctions`, `ITensors` and `OrdinaryDiffEq`, together with T01. This also fixes K5. | **accepted** |
 | D3 | Isolating the extension tests (K2): a separate `julia` process, or running them last and restoring the backend afterwards. The lean is the second. | open, settle at P3 |
 | D4 | File layout, revised 2026-12-07: one file per test ID, one folder per source area, all listed explicitly in `test/runtests.jl` (which fixes the order; the extensions run last, see D3). Each file is a plain `@testset` with its own `using` lines, so it also runs on its own. Folders: `test/unitempo/` (T01, T12–T14), `test/process_tensors/` (T02–T11, T25), `test/physics_benchmarks/` (T15–T24; "benchmark" in Julia usually means timing), `test/extensions/` (T26–T27). Files are named `tNN_<short_name>.jl`, e.g. `test/unitempo/t01_compute_eta.jl`. The pre-existing files `test_unitempo.jl`, `test_uniform_process_tensors.jl` and `test_uniform_MPS.jl` stay as they are. `@safetestset` (SafeTestsets.jl, one module per file) was considered and set aside for now. | **accepted** |

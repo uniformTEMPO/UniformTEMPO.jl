@@ -21,3 +21,7 @@ end
 @testset "unitempo" begin
     include("unitempo/t01_compute_eta.jl")
 end
+
+@testset "process_tensors" begin
+    include("process_tensors/t02_constructors.jl")
+end

@@ -97,3 +97,18 @@ Found in T01 (`test(T01): compute_η and exact_gaussian_influence against closed
 exact_gaussian_influence(s::AbstractMatrix{<:Number}, delta_t::Real, bcf::Function, μ_path::AbstractVector{<:Int})
 ```
 The argument order of `compute_η`, which differs from `uniTEMPO`, is kept so that existing scripts do not break.
+
+## B06: The `UniformPTMPO_from_*` constructors accept a non-positive time step (minor)
+Found in T02 (`test(T02): UniformPTMPO constructors against exact joint evolution`). Status: fixed in T02.
+
+**Problem.** `UniformPTMPO(s_dim, delta_t)` asserts `delta_t > 0`. `UniformPTMPO_from_hamiltonian`, `UniformPTMPO_from_GKSL` and `UniformPTMPO_from_channel` accept `delta_t ≤ 0` without complaint, and return a process tensor with that step. For a GKSL generator, a negative step gives `exp(-𝓛|Δt|)`, which is not completely positive. The check was missing at `src/uniform_process_tensors.jl:182`:
+```julia
+function UniformPTMPO_from_channel(delta_t::Real, Φ::AbstractMatrix{<:Number}, ρ_b::AbstractMatrix{<:Number})
+    e_dim = size(ρ_b, 1)
+```
+**Fix.** The same assertion as in `UniformPTMPO(s_dim, delta_t)`, in `UniformPTMPO_from_channel`, which the other two constructors call:
+```julia
+function UniformPTMPO_from_channel(delta_t::Real, Φ::AbstractMatrix{<:Number}, ρ_b::AbstractMatrix{<:Number})
+    @assert delta_t > 0 "Time step delta_t should be positive."
+    e_dim = size(ρ_b, 1)
+```

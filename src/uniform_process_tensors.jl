@@ -180,6 +180,7 @@ end
 Create a uniform PT-MPO from a channel `Φ`, the vectorized (column-major) system-bath propagator for one time step `delta_t`. The system-bath Hilbert space is ordered as `kron(system, bath)`. System dimension is inferred from the channel and the bath initial state `ρ_b`.
 """
 function UniformPTMPO_from_channel(delta_t::Real, Φ::AbstractMatrix{<:Number}, ρ_b::AbstractMatrix{<:Number})
+    @assert delta_t > 0 "Time step delta_t should be positive."
     e_dim = size(ρ_b, 1)
     s_dim = trunc(Int, trunc(Int, sqrt(size(Φ, 1))) / e_dim)
     @assert size(Φ, 1) == (s_dim * e_dim)^2 "Channel shape inconsistent."
