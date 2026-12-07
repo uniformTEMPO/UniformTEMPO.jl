@@ -1,0 +1,456 @@
+# UniformTEMPO.jl test plan (SciPost Codebases submission)
+
+Branch `test/2-scipost`, drafted 2026-12-07 against commit `da3dd91`. Status: **draft for discussion**.
+
+This document is the specification for the preliminary test suite. Each entry gives everything needed to implement it: the functions covered, the setup, the reference it is compared against, the checks and where the tolerances come from. Tests are listed in the order they are to be implemented.
+
+## 1. Size and structure
+
+The suite has **25 core tests and 2 extension tests**, split into two tiers:
+
+- **Unit tests**: one function or feature against a closed-form result, an exact identity, or an algebraic property. Fast (seconds).
+- **Physics benchmarks**: a full calculation compared against an exact independent solution or an exact physical relation. These mirror the examples and the papers.
+
+This is enough for a preliminary suite because:
+
+1. Every exported function is checked at least once against a reference the package did not compute (see the coverage map, section 5). Most are checked twice: once as a unit and once inside a benchmark.
+2. It matches what SciPost Codebases asks for: unit tests of the elementary functions plus higher-level physics applications a reader can run and check.
+3. One test is one reviewed commit. About 25 review cycles keep each failure easy to localise without turning review into a chore.
+4. At roughly 5–15 s per test, the full suite stays within a few minutes.
+
+What it does not cover yet is listed in section 7.
+
+## 2. Priorities
+
+| Priority | Content | Tests |
+|---|---|---|
+| P0 | internal functions that later tests use as references or fixtures | T01–T02 |
+| P1 | exported functions: unit tests | T03–T14 |
+| P1 | exported functions: physics benchmarks | T15–T23 |
+| P2 | internal functions with user relevance | T24–T25 |
+| P3 | package extensions | T26–T27 |
+
+P0 comes before the exported functions for a dependency reason. `compute_η` is used both by `uniTEMPO` and by `exact_gaussian_influence`, and the existing test compares those two against each other, so an error in `compute_η` would cancel out. Likewise, `UniformPTMPO_from_GKSL` is the cheapest source of a physical, non-trivial process tensor for the unit tests. Both get validated against closed-form or plain linear-algebra results first.
+
+## 3. Conventions and shared references
+
+**Vectorisation.** Column-major `vec(ρ)`. The superoperator of `ρ ↦ AρB` is `kron(transpose(B), A)`. A left-acting operator `o` is `kron(I, o)` and a right-acting one is `kron(transpose(o), I)`. The Liouville index of `ρ[i,j]` is `i + (j-1)d`.
+
+**System–bath ordering.** Composite Hilbert spaces are `kron(system, bath)`, with the bath index running fastest. This is the convention of `UniformPTMPO_from_channel` and of the examples.
+
+**Pseudomode model.** A bath correlation function (BCF) `α(t) = g² exp(−κ|t| − iΩt)` coupled through a system operator `s` is reproduced exactly by a single damped bosonic mode:
+
+    H = h_s ⊗ I + g s ⊗ (a + a†) + Ω I ⊗ a†a,    L = √(2κ) I ⊗ a,    mode initially in |0⟩⟨0|.
+
+Its generator in vectorised form is
+
+    𝓛 = −i(I ⊗ H − Hᵀ ⊗ I) + Σ_L [ conj(L) ⊗ L − ½ I ⊗ L†L − ½ (L†L)ᵀ ⊗ I ].
+
+The Fock cutoff `Nb` is chosen so that the reference changes by less than 1e-10 when it is raised by 2; each benchmark asserts this once.
+
+**Exact references**, all computed with plain linear algebra in the test, never through package functions:
+
+- Reduced dynamics: `ρ_S(t) = Tr_B[ e^{𝓛t} (ρ_S(0) ⊗ ρ_B) ]`.
+- Steady state: the null vector of `𝓛`, normalised and reduced.
+- Two-time correlation: `⟨o₂(t+s) o₁(s)⟩ = Tr[ (o₂⊗I) e^{𝓛t} ( (o₁⊗I) e^{𝓛s} ρ(0) ) ]`.
+- Half-sided Fourier transform (package convention `∫₀^∞ dt e^{+iωt}`):
+  `C(ω) = −Tr[ O₂ (𝓛 + iω)⁻¹ O₁ ρ_ss ]`, with `O` the superoperators extended by the bath identity. Valid for ω ≠ 0; when `⟨o₂⟩⟨o₁⟩ ≠ 0` both sides share the pole at ω = 0.
+- Susceptibility: `χ(ω) = −i Tr[ (o₂⊗I) (𝓛 + iω)⁻¹ [o₁⊗I, ρ_ss] ]`.
+- Multi-time: `R(ω₁₂, T, ω₃₄) = Tr[ O₄ G(ω₃₄) O₃ e^{𝓛T} O₂ G(ω₁₂) O₁ ρ_ss ]`, with `G(ω) = −(𝓛 + iω)⁻¹`.
+
+**Closed forms for an exponential BCF** `α(τ) = g² e^{−zτ}` (τ ≥ 0, `z = κ + iΩ`, time step Δt):
+
+    η₁ = g² [ Δt/z − (1 − e^{−zΔt})/z² ]                      (diagonal triangle tile)
+    η_k = g² (1 − e^{−zΔt})² e^{−z(k−2)Δt} / z²,   k ≥ 2         (square tiles)
+    Φ(t) = ∫₀^t dt₁ ∫₀^{t₁} dt₂ α(t₁−t₂) = g² [ t/z − (1 − e^{−zt})/z² ]
+
+**Pure dephasing** (`s = σz`, `h_s = 0`). Populations stay constant and `ρ₁₂(t) = ρ₁₂(0) exp(−4 Re Φ(t))`. For the zero-temperature Ohmic BCF `α(t) = a (ω_c/(1 + iω_c t))²` this gives `Φ(t) = a [ln(1 + iω_c t) − iω_c t]`, hence `ρ₁₂(t)/ρ₁₂(0) = (1 + ω_c² t²)^(−2a)`. The η discretisation is exact for constant paths, so the only errors here are compression and memory cutoff.
+
+**Tolerance policy.** Each tolerance comes from one controlling quantity, stated in a comment:
+
+- floating point, for identities computed by different routes: about 1e-10;
+- the `hcubature` absolute tolerance of 1e-7 inside `compute_η`;
+- the SVD cutoff `tol` of `uniTEMPO` or `truncate`;
+- second-order Trotter error O(Δt²).
+
+Trotter-limited comparisons are run at Δt and Δt/2 and assert an error ratio in [3, 5]. This checks the convergence order rather than relying on a tuned constant. In those runs `tol` is chosen small enough that compression error stays well below the Trotter error at Δt/2.
+
+**Other conventions.** Seeds are set with `Random.seed!` inside each testset, and tests must pass for any seed. Runtime target is ≤ 15 s per test after compilation. Existing assertions in `test/` stay as they are.
+
+## 4. Tests
+
+Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Tolerance**. *Unit* and *Benchmark* give the tier.
+
+### P0: Foundations
+
+**T01: `compute_η` and `exact_gaussian_influence` against closed forms** *(Unit)*
+- Covers: `UniformTEMPO.compute_η`, `UniformTEMPO.exact_gaussian_influence`.
+- Setup: exponential BCF with g = 0.5, κ = 1, Ω = 1; Δt ∈ {0.1, 0.05}; n = 50.
+- Reference: the closed forms for η₁, η_k and Φ (section 3).
+- Checks:
+  - `compute_η(bcf, Δt, n)` matches η₁…η_{n+1}.
+  - `exact_gaussian_influence(σz, Δt, bcf, path)` equals `exp(−4 Re Φ(nΔt))` for the constant coherence path (index 3 = `ρ[1,2]`).
+  - It equals 1 for the constant population path.
+- Tolerance: η from the `hcubature` abstol (1e-7); the influence follows from it through the sum over tiles.
+
+**T02: Constructors from a Hamiltonian or GKSL generator against exact joint evolution** *(Unit)*
+- Covers: `UniformTEMPO.UniformPTMPO_from_hamiltonian`, `UniformTEMPO.UniformPTMPO_from_GKSL` and, through both, `UniformTEMPO.UniformPTMPO_from_channel`.
+- Setup:
+  - (a) Qubit plus a qubit bath, random Hermitian 4×4 `H`, random bath state.
+  - (b) Qubit plus a pseudomode, κ = 1, Ω = 1, g = 0.5, Nb = 6.
+  - In both, the system Hamiltonian is inside `H` and `evolve` is called without `h_s`.
+- Reference: `Tr_B[e^{−iHt}(ρ_S⊗ρ_B)e^{iHt}]` for (a) and the pseudomode exact dynamics for (b).
+- Checks: `evolve(pt, ρ_S, n)` equals the reference at all steps; `bond_dim` = (bath dim)².
+- Tolerance: floating point, since the propagator is exact (no Trotter splitting).
+
+### P1: Exported functions, unit tests
+
+**T03: Trivial process tensor and constant system Hamiltonian** *(Unit)*
+- Covers: `UniformPTMPO(s_dim, Δt)`, `bond_dim`, `include_system_hamiltonian`, `evolve` with constant `h_s`.
+- Setup: trivial process tensor; random Hermitian `h_s` for d = 2 and d = 3.
+- Reference: `e^{−iHt} ρ e^{iHt}`. The symmetric splitting is exact here.
+- Checks:
+  - Dynamics match at all steps.
+  - `bond_dim == 1` and `pt(path) == 1`.
+  - `include_system_hamiltonian(pt, nothing) === pt`.
+  - `return_full` returns the final state with shape `(1, d²)`.
+  - The assertions on Δt ≤ 0 and on a wrongly sized `h_s` fire.
+- Tolerance: floating point.
+
+**T04: `evolve` with a time-dependent Hamiltonian converges at second order** *(Unit)*
+- Covers: `evolve(...; h_s::Function)` and the basic midpoint `local_channel`.
+- Setup: trivial process tensor; `h(t) = (1 + cos ωt) σx` with ω = 2, which commutes with itself at all times; final time t = 5.
+- Reference: `U(t) = exp(−i σx (t + sin(ωt)/ω))`, analytic.
+- Checks:
+  - Error at Δt = 0.1 and 0.05, with ratio in [3, 5].
+  - A function returning a constant matrix gives the same result as the matrix.
+- Tolerance: Trotter O(Δt²), checked through the ratio.
+
+**T05: `channel` and `choi_channel`** *(Unit)*
+- Covers: `channel`, `choi_channel`, with constant and time-dependent `h_s`.
+- Setup: pseudomode process tensor from T02(b); `h_s = 0.5σx`; random state ρ₀; n = 50.
+- Reference: `evolve` (validated in T02–T04) and the CPTP properties.
+- Checks, at every step:
+  - `Φ_t[k] * vec(ρ₀)` equals `evolve`.
+  - The Choi matrix is Hermitian, positive semidefinite (eigenvalues ≥ −1e-10) and has trace 1.
+  - Tracing out the output gives `I/d` (trace preservation).
+- Tolerance: floating point.
+
+**T06: Process tensor algebra `^` and `*`** *(Unit)*
+- Covers: `^(pt, y)`, `*(pt, Φ)`, `*(Φ, pt)`.
+- Setup: pseudomode process tensor from T02(b); two non-commuting unitary channels Φ₁ and Φ₂.
+- Reference: exact identities.
+- Checks:
+  - `(pt^0.5)^2` reproduces `q` and Δt.
+  - `evolve(pt^2, ρ₀, n)` equals every second step of `evolve(pt, ρ₀, 2n)`.
+  - For the trivial process tensor, `evolve(Φ₁ * pt * Φ₂, ρ₀, n)` equals `(Φ₁Φ₂)ⁿ vec(ρ₀)`. This pins down which side is applied first.
+  - Multiplying by the identity channel changes nothing.
+  - The shape assertions fire.
+- Tolerance: floating point; the matrix square root adds roughly 1e-10.
+
+**T07: `truncate`** *(Unit)*
+- Covers: `UniformTEMPO.truncate`, and `orthogonalize` through it.
+- Setup:
+  - (a) A redundant process tensor: the T02(b) tensor embedded block-diagonally in twice the bond dimension, with zero boundary entries on the copy.
+  - (b) A `uniTEMPO` process tensor with the spin-boson model of T16.
+- Reference: the untruncated process tensor.
+- Checks:
+  - (a) Bond dimension goes back to ≤ the original and path values and `evolve` are unchanged.
+  - (b) Bond dimension does not increase as `tol` grows, and the deviation in `evolve` shrinks as `tol` shrinks.
+- Tolerance: the truncation `tol`.
+
+**T08: `spectrum`** *(Unit)*
+- Covers: `spectrum`, including `enforce_physical`.
+- Setup: (a) trivial process tensor with random `h_s`, where |ΔE|·Δt < π; (b) pseudomode process tensor from T02(b) with `h_s = nothing`.
+- Reference: (a) `γ = −i(E_i − E_j)` for all pairs; (b) the eigenvalues of `𝓛`. The tensor in (b) is `exp(𝓛Δt)` up to a permutation of the basis.
+- Checks:
+  - (a) and (b) match their references; compare as sorted sets, since sorting by |Re γ| leaves ties.
+  - `γ[1] ≈ 0` and `Re γ ≤ 0`.
+  - `R · Diagonal(exp.(γΔt)) · R⁻¹ ≈ q`, as the docstring states.
+  - `enforce_physical` sets `γ[1] = 0` exactly.
+- Tolerance: floating point, plus the conditioning of `R`.
+
+**T09: `steadystate`** *(Unit)*
+- Covers: `steadystate` with the default Krylov solver and with `ED = true`, plus `return_full`.
+- Setup: pseudomode process tensor with the system Hamiltonian inside `H` (so it is exact).
+- Reference: the null vector of `𝓛`.
+- Checks:
+  - Both solvers agree with each other and with the reference.
+  - The result is Hermitian, has trace 1 and is positive semidefinite.
+  - The `return_full` state is invariant under one step of `q`.
+- Tolerance: floating point, or the Krylov tolerance.
+
+**T10: `process_tensor` and `pt_to_choi`** *(Unit)*
+- Covers: `process_tensor`, both with and without ρ₀, and `pt_to_choi`.
+- Setup: pseudomode process tensor from T02(b), `h_s = 0.5σz`, intervention steps `n = [10, 20]`.
+- Reference: `evolve(...; return_full = true)` up to the intervention, applying the intervention to the system index, then continuing with `evolve`.
+- Checks:
+  - The identity intervention reproduces `evolve` at step 20.
+  - A unitary kick at step 10 matches the reference. This also fixes the index convention.
+  - The version without ρ₀, contracted with `vec(ρ₀)`, equals the version with ρ₀.
+  - `pt_to_choi` gives a Hermitian, positive semidefinite, trace-1 matrix for both index layouts (even and odd number of indices).
+  - Unordered `n` raises an assertion error and a function `h_s` raises an error.
+- Tolerance: floating point.
+
+**T11: `floquet_process_tensor`** *(Unit)*
+- Covers: `floquet_process_tensor`, and `steadystate` on a Floquet tensor.
+- Setup: pseudomode process tensor; `h(t) = σz + 0.5 cos(ωt) σx`; period T = 2π/ω with T = mΔt, and a second, non-commensurate period.
+- Reference: `evolve(pt, ρ₀, k·m; h_s = h)`, sampled stroboscopically.
+- Checks:
+  - `evolve(ptf, ρ₀, k)` equals the reference for k = 1…10, and `ptf.delta_t == T`.
+  - In the non-commensurate case, the result matches `evolve` with the rescaled `pt^y`.
+  - The Floquet steady state with `return_full` is unchanged after evolving it over one period with `h(t)`.
+- Tolerance: floating point (the same operations in a different order).
+
+**T12: `uniTEMPO` path values and basis handling** *(Unit)*
+- Covers: `uniTEMPO` with a single coupling operator (including the degeneracy filter), and `pt(path)`.
+- Setup: exponential BCF from T01, `tol = 1e-9`.
+  - (a) `σz` with 20 random paths of length 100.
+  - (b) 3-level `s = diag(1, 1, −1)` (degenerate) with random paths.
+  - (c) Non-diagonal `s' = U s U†` for a random unitary U.
+- Reference: `exact_gaussian_influence` (validated in T01) for (a) and (b); unitary covariance for (c): with `h_s' = U h_s U†` and `ρ₀' = U ρ₀ U†`, the result must be `ρ'(t) = U ρ(t) U†`.
+- Checks: all paths agree with the reference, and the evolutions in (c) agree.
+- Tolerance: the SVD `tol`; values ~1e-6 or tighter for `tol = 1e-9`.
+
+**T13: `uniTEMPO` input forms and options** *(Unit)*
+- Covers: the keyword options of `uniTEMPO` and its input checks.
+- Setup: the T12(a) model.
+- Reference: the default `uniTEMPO(σz, Δt, bcf, tol)`.
+- Checks: path values agree for
+  - the BCF passed as a precomputed η vector (`compute_η(bcf, Δt, N)`);
+  - the single-operator list form `[σz]` with a 1×1 matrix BCF;
+  - `low_rank_svd = true` with `truncation = :abs`;
+  - `svd_filtering_tol`;
+  - `auto_nc = false` with a sufficient `n_c`;
+  - `ftype = Float32` (looser tolerance).
+
+  Errors and warnings:
+  - `max_rank` throws.
+  - A non-Hermitian `s` raises an assertion error.
+  - `n_c` too small for a slowly decaying BCF raises the `find_nc` error.
+  - `auto_nc = false` with a small `n_c` emits the warning.
+- Tolerance: the SVD `tol`; Float32 at about 1e-4.
+
+**T14: `uniTEMPO` with commuting coupling operators** *(Unit)*
+- Covers: the multi-operator `uniTEMPO` on its commuting branch.
+- Setup:
+  - (a) `[σz, σz]` with BCF matrix `diag(α₁, α₂)`.
+  - (b) `[σz, σz]` with `[α α; α α]`.
+  - (c) The number of operators does not match the BCF size.
+- Reference: the influence functional of a single `σz` with BCF `α₁ + α₂` for (a), and `4α` for (b). These are exact identities.
+- Checks: path values agree in (a) and (b); (c) raises an assertion error.
+- Tolerance: the SVD `tol`.
+
+### P1: Exported functions, physics benchmarks
+
+**T15: Pure dephasing against analytic decoherence** *(Benchmark)*
+- Covers: the `uniTEMPO` → `evolve` pipeline, including the automatic memory cutoff for a power-law BCF.
+- Setup: `s = σz`, `h_s = nothing`, `ρ₀ = |+⟩⟨+|`.
+  - (a) Exponential BCF (T01 parameters).
+  - (b) Zero-temperature Ohmic BCF with a = 0.1, ω_c = 1, Δt = 0.1, t ≤ 10.
+- Reference: `exp(−4 Re Φ(t))` for (a) and `(1 + ω_c²t²)^(−2a)` for (b).
+- Checks: the coherence follows the reference at all steps and the populations stay constant.
+- Tolerance: the SVD `tol` and the memory cutoff only; there is no Trotter error in this setup.
+
+**T16: Spin-boson model with a Lorentzian bath against the exact pseudomode solution** *(Benchmark; mirrors `examples/spin_boson.jl`)*
+- Covers: `uniTEMPO` and `evolve` with a non-commuting `h_s`.
+- Setup: `s = σx`, g = 0.5, κ = 1, Ω = 1, `h_s = 0.2σz + 0.4σy`, `ρ₀ = |+⟩⟨+|`, t = 10, `tol = 1e-10`, Δt ∈ {0.1, 0.05}.
+- Reference: pseudomode exact dynamics.
+- Checks: the maximum error over time of the Bloch vector, with error ratio in [3, 5].
+- Tolerance: Trotter O(Δt²).
+
+**T17: Steady state against the exact pseudomode steady state** *(Benchmark)*
+- Covers: `steadystate` on a `uniTEMPO` process tensor with `h_s`.
+- Setup: the T16 model.
+- Reference: the null vector of `𝓛`, reduced to the system.
+- Checks:
+  - Error at Δt and Δt/2, with ratio in [3, 5].
+  - `evolve` at long times approaches the same state.
+- Tolerance: Trotter O(Δt²).
+
+**T18: Two-time correlations against the quantum regression theorem** *(Benchmark)*
+- Covers: `two_point_correlations` in its transient and stationary forms, with constant and time-dependent `h_s`, and with operators given as superoperators.
+- Setup: the T16 model; `o₁ = σx`, `o₂ = σz`; also a right-acting `o₁` passed as a superoperator.
+- Reference: the exact two-time formula in section 3, transient and stationary.
+- Checks:
+  - Agreement with the reference, with Δt ratio in [3, 5].
+  - The function form of `h_s` gives the same result as the constant form.
+- Tolerance: Trotter O(Δt²).
+
+**T19: Two-point Fourier correlations and susceptibility against the exact resolvent** *(Benchmark)*
+- Covers: `two_point_correlations_fourier` in its stationary and transient forms, and `susceptibility`.
+- Setup: the T16 model; 50 frequencies in [−5, 5], excluding 0.
+- Reference: the formulas for `C(ω)` and `χ(ω)` in section 3.
+- Checks: agreement with the reference, with Δt ratio in [3, 5].
+- Tolerance: Trotter O(Δt²); the package's generator `log(q)/Δt` differs from `𝓛` at that order.
+
+**T20: Three- and four-point Fourier correlations against the exact resolvent** *(Benchmark; mirrors `examples/multi_time_correlations_fourier.jl`)*
+- Covers: `three_point_correlations_fourier` and `four_point_correlations_fourier`, transient and stationary.
+- Setup: the T16 model; superoperators mixing left- and right-acting operators; two different frequency grids of the same length, so the axis order is pinned down; waiting times `n₂₃ ∈ {0, 20}`.
+- Reference: the multi-time formula `R(ω₁₂, T, ω₃₄)` in section 3; the three-point function is the special case `O₃ = I`, T = 0.
+- Checks: agreement with the reference (Δt ratio in [3, 5]), and the axis order recorded in a comment.
+- Tolerance: Trotter O(Δt²).
+
+**T21: Two independent baths** *(Benchmark; mirrors docs "Combining two environments")*
+- Covers: `+` (the ACE combination) and multi-operator `uniTEMPO` with non-commuting operators.
+- Setup:
+  - System coupled through `σx` to bath 1 and through `σz` to bath 2, each with `α(t) = 0.2 exp(−|t| − it)`.
+  - `h_s = 0.2σz + 0.4σy`.
+  - Exact model with two pseudomodes, Nb = 4 each.
+- Reference: two-mode pseudomode exact dynamics.
+- Checks:
+  - `pt1 + pt2` agrees with the reference (Δt ratio in [3, 5]).
+  - `truncate(pt1 + pt2, 1e-8)` agrees within the truncation tolerance.
+  - `uniTEMPO([σx, σz], Δt, t -> diagm([α(t), α(t)]), tol)` agrees with the reference (Δt ratio in [3, 5]).
+  - Unequal time steps raise an assertion error.
+- Tolerance: Trotter O(Δt²).
+
+**T22: Jaynes–Cummings model with a thermal mode** *(Benchmark; mirrors `examples/jaynes_cummings.jl`)*
+- Covers: multi-operator `uniTEMPO` with correlated, non-commuting coupling operators and a matrix-valued BCF.
+- Setup:
+  - γ = 2, Ω = 2, g = 1, n̄ = 0.25, `h_s = 0.5σx`, t = 5.
+  - BCF matrix, with `s₁ = σx` and `s₂ = σy`:
+
+        α₀(t) = g²(1+n̄) e^{−γ|t|−iΩt} + g² n̄ e^{−γ|t|+iΩt}
+        α₁(t) = g²(1+n̄) e^{−γ|t|−iΩt} − g² n̄ e^{−γ|t|+iΩt}
+        α(t)  = [α₀ −iα₁; iα₁ α₀] / 4
+
+- Reference:
+  - Exact model `H = g(σ₋⊗a† + σ₊⊗a) + Ω a†a + h_s`.
+  - Jump operators `L₁ = √(2γ(1+n̄)) a` and `L₂ = √(2γn̄) a†`.
+  - Mode initially thermal with mean occupation n̄, using Nb ≈ 15 (to be checked).
+- Checks: Bloch vector agreement, with Δt ratio in [3, 5].
+- Tolerance: Trotter O(Δt²).
+
+**T23: Fluctuation–dissipation theorem for a thermal Ohmic bath** *(Benchmark; mirrors `examples/spin_boson_fdt.jl`)*
+- Covers: `susceptibility` and `two_point_correlations_fourier` in thermal equilibrium.
+- Setup:
+  - `s = σx`, `h_s = σz`, β = 1.
+  - Ohmic BCF, as in the example, with a moderate cutoff:
+
+        α(t) = (a/π)Γ(s+1)(ω_c/(1+iω_c t))^{s+1} + (2a/(πβ^{s+1}))Γ(s+1) Re ζ(s+1, (1+βω_c+iω_c t)/(βω_c))
+
+- Reference: the exact relation `2 Re C(ω) = 2(n_B(ω) + 1) Im χ(ω)`, with `n_B = 1/(e^{βω} − 1)`, in the package's `e^{+iωt}` convention. This relation is derived here; the test re-derives it in a comment. The example evaluates at −ω; if the two disagree, that is a finding.
+- Checks: the relation holds on a frequency grid away from ω = 0, and the deviation shrinks with Δt.
+- Tolerance: Trotter O(Δt²) and the SVD `tol`.
+- Needs `SpecialFunctions` as a test dependency (decision D2).
+
+### P2: Internal functions with user relevance
+
+**T24: `triangular_combine` and `combine_no_trotter`** *(Benchmark)*
+- Covers: `UniformTEMPO.triangular_combine` and `UniformTEMPO.combine_no_trotter`. The latter carries `#TODO: test this function`.
+- Setup and reference: as in T21.
+- Checks:
+  - `triangular_combine(pt1, pt2, tol)` agrees with the exact dynamics and with `truncate(pt1 + pt2, tol)`.
+  - `combine_no_trotter(pt1, pt2)` agrees with the exact dynamics. It has no Trotter error between the two baths, so its error should be smaller than that of `+`. Instability caused by the matrix logarithm is reported as a finding.
+- Tolerance: Trotter O(Δt²) and the SVD `tol`.
+
+**T25: `two_point_correlations_fourier_schur`** *(Unit)*
+- Covers: `UniformTEMPO.two_point_correlations_fourier_schur`.
+- Setup: the T19 model; the full steady state from `steadystate(...; return_full = true)` as ρ₀.
+- Reference: `two_point_correlations_fourier` and the exact resolvent from T19.
+- Checks: agreement with both.
+- Tolerance: floating point against the diagonalisation version; Trotter O(Δt²) against the exact resolvent.
+
+### P3: Extensions
+
+**T26: ITensors export** *(Unit; mirrors `examples/itensors_export.jl`)*
+- Covers: `to_ITensor` and `UniformPTMPOITensor`.
+- Setup: the T12(a) process tensor; tags `["dephasing"]`.
+- Reference: `evolve`.
+- Checks:
+  - Five steps of ITensor contraction, in Liouville and in Hilbert-space form, reproduce `evolve`.
+  - Index dimensions and tags are correct.
+- Tolerance: floating point.
+- Needs `ITensors` as a test dependency.
+
+**T27: OrdinaryDiffEq backend for `local_channel`** *(Unit)*
+- Covers: the `LocalChannelODE` backend.
+- Setup: trivial process tensor; non-commuting `h(t) = σz + cos(2t) σx`.
+- Reference: a fine-step product of exponentials, converged in its step size, in plain linear algebra.
+- Checks:
+  - Loading the extension switches `local_channel_default_backend` to `LocalChannelODE`.
+  - `evolve` with this backend matches the reference within the ODE solver tolerance.
+  - The basic backend shows its O(Δt²) error against the same reference.
+- Tolerance: the ODE solver tolerance (`Tsit5` defaults).
+- Needs `OrdinaryDiffEq` as a test dependency. Runs in its own Julia process (decision D3).
+
+## 5. Coverage map of exported functions
+
+| Function | Tests |
+|---|---|
+| `UniformPTMPO` (constructors, `pt(path)`) | T03, T12 |
+| `bond_dim` | T02, T03, T07 |
+| `include_system_hamiltonian` | T03 |
+| `+`, `*`, `^` | T21; T06; T06 |
+| `uniTEMPO` | T12–T16, T21, T22 |
+| `evolve` | T02–T04, T15, T16 |
+| `channel`, `choi_channel` | T05 |
+| `steadystate` | T09, T11, T17 |
+| `spectrum` | T08 |
+| `two_point_correlations` | T18 |
+| `two_point_correlations_fourier` | T19, T23, T25 |
+| `susceptibility` | T19, T23 |
+| `three_point_correlations_fourier`, `four_point_correlations_fourier` | T20 |
+| `process_tensor`, `pt_to_choi` | T10 |
+| `floquet_process_tensor` | T11 |
+| `truncate` | T07, T21 |
+| `to_ITensor` | T26 |
+
+## 6. Examples turned into tests
+
+| Example | Test | Change |
+|---|---|---|
+| `spin_boson.jl` | T16 (model reused in T17–T20) | plotted comparison becomes assertions; reference in plain linear algebra instead of `UniformPTMPO_from_GKSL` |
+| `jaynes_cummings.jl` | T22 | same as above |
+| `spin_boson_fdt.jl` | T23 | relation asserted instead of plotted |
+| `multi_time_correlations_fourier.jl` | T20 | compared against the exact resolvent |
+| `process_tensors.jl` | T10 | Choi validity asserted |
+| `floquet_dynamics.jl` | T11 | stroboscopic identity asserted |
+| `itensors_export.jl` | T26 | final `≈` turned into a test |
+| `quantum_brownian_motion.jl` | T13 | option variants compared against the default |
+
+The examples' own pseudomode comparisons go through `UniformPTMPO_from_GKSL` and `evolve`, so an error shared by both sides would cancel. The tests compute the reference independently.
+
+## 7. Not covered by this preliminary suite
+
+- The remaining examples:
+  - `cubic_lattice_emitters.jl` (a paper figure, expensive);
+  - `spin_boson_shiba.jl` (a low-frequency relation that needs long memory);
+  - `spin_boson_ohmic_quench.jl` (strong coupling, no exact reference).
+- Systematic convergence studies (bond dimension against `tol`, memory cutoff against BCF decay).
+- Exhaustive input validation and element types beyond Float64, ComplexF64 and the Float32 check in T13.
+- Internal helpers (`new_rank`, `trunc_svd`, `degeneracy_filter`, `check_commuting`, `find_nc`, `mixed_canonical`, `fixed_points`) beyond the existing tests and their indirect use.
+- Performance regression tests.
+
+## 8. Known issues set aside
+
+Noted while reading the code. Each one is confirmed and reported when the listed test reaches it, following the findings workflow in `CLAUDE.md`.
+
+| # | Suspected issue | Reached in |
+|---|---|---|
+| K1 | `four_point_correlations_fourier` asserts `size(h_s)` while `h_s` defaults to `nothing`, so calls without `h_s` (including `three_point_…`) likely crash | T20 |
+| K2 | Loading OrdinaryDiffEq changes the global `local_channel` backend for the whole session, so test order matters | T27 |
+| K3 | Docstrings that disagree with the code (list below) | as met; batch report |
+| K4 | `combine_no_trotter` is marked as untested | T24 |
+| K5 | `Pkg.test()` fails: no test dependencies are declared in `Project.toml` | D2 |
+| K6 | `examples/spin_boson_fdt.jl` evaluates the FDT at −ω | T23 |
+| K7 | The exported `truncate` probably clashes with `Base.truncate`, so it has to be qualified (the docs already write `UniformTEMPO.truncate`) | T07 |
+
+Docstring mismatches for K3:
+- `process_tensor` refers to `pt_tensor_to_choi`, which is called `pt_to_choi`.
+- `UniformPTMPO` lists `two_point_correlations_freq`, which does not exist.
+- The `UniformPTMPO` docstring has the typo `UnfiromPTMPO`.
+- `UniformPTMPO_from_GKSL` documents the argument order `(Δt, H, ρ_0, L_ops)`; the code uses `(Δt, H, L_ops, ρ_0)`.
+- `UniformPTMPO_from_channel` documents a 4-index array; the code takes a matrix.
+- The `spectrum` signature line contains two `;`.
+- The `uniTEMPO` docstring does not say that a Vector BCF is read as precomputed η values.
+
+## 9. Decisions
+
+| # | Decision | Status |
+|---|---|---|
+| D1 | Shared exact-reference helpers: one file, `test/exact_references.jl`, with about six small documented functions (`bdestroy`, `lindbladian`, `ptrace_bath`, `exact_evolution`, `exact_steadystate`, superoperator builders). This is an exception to the "no helpers" rule. | **accepted** |
+| D2 | Test dependencies: add `[extras]` and `[targets]` to `Project.toml` with `Test`, `Random`, `SpecialFunctions`, `ITensors` and `OrdinaryDiffEq`, together with T01. This also fixes K5. | **accepted** |
+| D3 | Isolating the extension tests (K2): a separate `julia` process, or running them last and restoring the backend afterwards. | open, settle before P3 |
+| D4 | File layout: T01 and T12–T14 in `test_unitempo.jl`; T02–T11 and T25 in `test_uniform_process_tensors.jl`; T15–T24 in a new physics-benchmark file; T26–T27 in a new `test_extensions.jl`. | under discussion |
