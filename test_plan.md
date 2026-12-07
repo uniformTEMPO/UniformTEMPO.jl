@@ -503,6 +503,8 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 
 - `docs/src` typos: funcion, callabe, dynmaics, forerver, intialize, reserviors, evironments, independet, smalles, and the link text "frourier"; also the claim in K13.
 - `examples/` typos: copuling, psuedomode; the sign question in K6.
+- `docs/src/examples/process_tensors.md:39` writes `t_2 - t_2` where `examples/process_tensors.jl` has `t_2 - t_1`.
+- `docs/src/advanced.md:44` calls `truncate(pt, 1e-8)` unqualified, which fails after `using UniformTEMPO` (K7).
 
 ### 8.7 How these are fixed
 
@@ -512,6 +514,28 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 - **Decided (2026-12-07):** K7 (`truncate`) is settled at T07.
 - **Decided (2026-12-07):** after the cleanup commit, a second scan checks that similar functions take their arguments in a consistent way (order, names, accepted types, defaults), to remove ambiguities. Its results are reported before T01 and recorded here as section 8.8.
 
+### 8.8 Consistency of similar functions
+
+Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions take their arguments in the same way (order, names, accepted types, defaults)? C1, C3 and C9 are fixed (B02). **Decided (2026-12-07):** every other item is fixed in the test that reaches it, after the usual report and approval. Changes that alter how a function is called, or that touch existing assertions or examples, need explicit approval at that test.
+
+| # | Issue | Where | Proposed fix | Fixed in |
+|---|---|---|---|---|
+| C1 | `ρ_0` is the bath state in the `UniformPTMPO_from_*` constructors but the system state everywhere else; the `kron(system, bath)` ordering was not documented. | `uniform_process_tensors.jl:178–216` | Rename to `ρ_b`; state the ordering. | B02 |
+| C2 | `delta_t` is the first argument of `UniformPTMPO_from_*` but the second of `UniformPTMPO` and `uniTEMPO`; `UniformPTMPO_from_GKSL(delta_t, H, L_ops, ρ_b)` is not `from_hamiltonian(delta_t, H, ρ_b)` plus a trailing argument. | constructors | Decide whether to reorder. Reordering breaks `examples/spin_boson.jl`, `examples/jaynes_cummings.jl` and the existing assertion in `test_uniform_process_tensors.jl:30`. | T02 |
+| C3 | `floquet_process_tensor(pt, h_s, Δt)`: `Δt` is the period, elsewhere the time step. | `:815` | Rename to `T`. | B02 |
+| C4 | `tol` has three meanings. `uniTEMPO` (default `:rel`) keeps singular values until their cumulative sum reaches 1−tol of the total. `truncate` keeps sᵢ/s₁ > tol. `triangular_combine` keeps s1ᵢs2ⱼ > tol·s1₁s2₁. `:abs` is relative to the largest singular value. No docstring states the criterion. | `new_rank`, `truncate`, `triangular_combine`, `uniTEMPO` | State the criterion in each docstring; decide on the name `:abs`. | T07, T13, T24 |
+| C5 | `cap_rank` silently caps the bond dimension; `max_rank` throws. Similar names, opposite behaviour. | `uniTEMPO` | Decide on clearer names or docstring wording. | T13 |
+| C6 | Combination functions check time steps differently and only `+` accepts Δt with 2Δt. | `+`, `combine_no_trotter`, `triangular_combine` | As K8 and K18. | T21, T24 |
+| C7 | `process_tensor` declares `h_s::Function`, then throws a string. | `:547, 565` | As K16. | T10 |
+| C8 | `evolve`, `channel` and `two_point_correlations` have public positional-`h_s::Function` methods (dispatch helpers), so a time-dependent `h_s` can be passed positionally or as keyword; only the keyword form is documented. | `:279, 376, 492` | Decide whether to make the helpers internal. | T04, T05, T18 |
+| C9 | Every `ρ_0` accepts a system density matrix or a full `bond_dim × d²` state; only `evolve` said so. | all functions taking `ρ_0` | One sentence per docstring. | B02 |
+| C10 | Operator forms: two-point functions take plain operators (left-acting) or superoperators; `susceptibility` only plain operators; three- and four-point only superoperators. | correlation functions | D5. | D5 |
+| C11 | Argument order and labels: time-domain functions put times before operators `(ρ_0, n_1, n_2, o_1, o_2)`, Fourier ones after `(ρ_0, o_1, o_2, ω)`; the four-point one interleaves `(ω_12, n_23, ω_34)` and returns rows ω_34, columns ω_12; `n_2` is an interval, `n_23` is named by an operator pair, `process_tensor` takes absolute steps. | correlation functions, `process_tensor` | D5. | D5 |
+| C12 | Incomplete stationary/transient pairs: `susceptibility` only stationary, `two_point_correlations_fourier_schur` only transient; no time-domain three- or four-point function. | correlation functions | D5. | D5 |
+| C13 | The stationary forms drop the positional `ρ_0`, so `two_point_correlations_fourier(pt, ρ_0, o_1, ω)` (with `o_2` forgotten) silently runs the stationary method with `o_1 := ρ_0`. | `:628, 654` | D5; for example `ρ_0` as a keyword. | D5 |
+| C14 | The transform convention `∫₀^∞ e^{+iωt}` is not stated; examples evaluate at −ω (K6). | Fourier functions | D5. | D5 |
+| C15 | Small naming mismatches. `compute_η(bcf, delta_t, n)` reverses the order used by `uniTEMPO` and `exact_gaussian_influence`, and returns n+1 values. The same Liouville path is `μ_path` in `pt(μ_path)` and `ν_path` in `exact_gaussian_influence`. `steadystate` has an uppercase keyword `ED`. `spectrum`'s `enforce_physical` is untyped. `UniformPTMPOITensor` stores `(v_l, v_r)`, `UniformPTMPO` stores `(v_r, v_l)`. | various | Decide per item. | T01 (`compute_η`, path names), T08, T09, T26 |
+
 ## 9. Decisions
 
 | # | Decision | Status |
@@ -520,4 +544,4 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 | D2 | Test dependencies: add `[extras]` and `[targets]` to `Project.toml` with `Test`, `Random`, `SpecialFunctions`, `ITensors` and `OrdinaryDiffEq`, together with T01. This also fixes K5. | **accepted** |
 | D3 | Isolating the extension tests (K2): a separate `julia` process, or running them last and restoring the backend afterwards. The lean is the second. | open, settle at P3 |
 | D4 | File layout: T01 and T12–T14 in `test_unitempo.jl`; T02–T11 and T25 in `test_uniform_process_tensors.jl`; T15–T24 in a new `test_physics_benchmarks.jl` ("benchmark" in Julia usually means timing); T26–T27 in a new `test_extensions.jl`. | **accepted** |
-| D5 | Multi-time correlations, in time and in frequency (`two_point_correlations`, `two_point_correlations_fourier`, `two_point_correlations_fourier_schur`, `susceptibility`, `three_point_correlations_fourier`, `four_point_correlations_fourier`): unify their notation and possibly implement a general multi-time correlation function. Known points: the docstrings mix absolute times and time intervals (`⟨o_4(t)o_3(τ+T)o_2(τ)o_1(0)⟩`, while the transforms run over the intervals between operators); the three-point function names its second frequency `ω_23`, the four-point one `ω_34`; the two-point functions accept plain operators, the three- and four-point ones only superoperators; there is no time-domain three- or four-point function. | open, settle before T18 |
+| D5 | Multi-time correlations (also C10–C14 in section 8.8), in time and in frequency (`two_point_correlations`, `two_point_correlations_fourier`, `two_point_correlations_fourier_schur`, `susceptibility`, `three_point_correlations_fourier`, `four_point_correlations_fourier`): unify their notation and possibly implement a general multi-time correlation function. Known points: the docstrings mix absolute times and time intervals (`⟨o_4(t)o_3(τ+T)o_2(τ)o_1(0)⟩`, while the transforms run over the intervals between operators); the three-point function names its second frequency `ω_23`, the four-point one `ω_34`; the two-point functions accept plain operators, the three- and four-point ones only superoperators; there is no time-domain three- or four-point function. | open, settle before T18 |
