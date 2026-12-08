@@ -250,3 +250,14 @@ Found in T11 (`test(T11): floquet_process_tensor`). Status: fixed in T11.
     m = max(1, round(Int, T / pt.delta_t)) # closest commensurate time step T/m, at least one step per period
 ```
 The "must return a matrix" assertion matches `evolve` and `channel` (B08). The docstring now states the stroboscopic convention (one step is one period, starting at t = 0) and the rescaling to the closest commensurate step.
+
+## B18: A coupling operator that is hermitian only up to rounding is rejected without a hint (minor)
+Found in T12 (`test(T12): uniTEMPO path values and basis handling`; K15 of `test_plan.md`). Status: documented in T12; the check itself is open for discussion in issue #7.
+
+**Problem.** Both `uniTEMPO` methods check `@assert s' == s` (`src/unitempo_base.jl:300, 409`). Operators built from floating-point products are often hermitian only up to rounding: `exp(iH) * σz * exp(-iH)` in 99 of 100 random draws, `V * Diagonal(λ) * V'` from `eigen` in 100 of 100, with ‖s − s†‖ ≈ 4e-16. They are rejected with "`s` must be hermitian", and neither the message nor the docstring said that `Hermitian(s)`, which is its own adjoint, passes the check.
+
+**Fix.** The exact check is kept (decided at T12). The messages and the `uniTEMPO` docstring now name the remedy:
+```julia
+    @assert s' == s "`s` must be hermitian (s' == s). If it is hermitian up to rounding, pass Hermitian(s)."
+```
+and, in the list form, "All coupling operators must be hermitian (s' == s). If one is hermitian up to rounding, pass Hermitian(s)." `exact_gaussian_influence` (`:596`) is unchanged: it requires a diagonal `s`.

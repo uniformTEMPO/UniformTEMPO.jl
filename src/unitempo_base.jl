@@ -279,7 +279,7 @@ end
 Compute the process tensor for a Gaussian bath using the uniTEMPO algorithm. Returns a `UniformPTMPO` representing the compressed process tensor.
 
 # Arguments
-- `s` is the coupling operator (must be hermitian) or a list of coupling operators.
+- `s` is the coupling operator or a list of coupling operators. Each must be exactly hermitian, `s' == s`. An operator that is hermitian only up to rounding, such as `U * s * U'`, can be passed as `Hermitian(s)`.
 - `delta_t` is the Trotter time step.
 - `bcf` is the bath correlation function, a function of time; for a list of `m` coupling operators it returns an `m × m` matrix. It can also be passed as precomputed discretized values η: a vector `compute_η(bcf, delta_t, n)` for a single coupling operator, or an `n × m × m` array for a list. For non-commuting coupling operators the time step is halved internally, so the array must be computed with `delta_t / 2`.
 - `tol` is the SVD compression tolerance, determining the accuracy of the compression.
@@ -297,7 +297,7 @@ Compute the process tensor for a Gaussian bath using the uniTEMPO algorithm. Ret
 function uniTEMPO(s::AbstractMatrix{<:Number}, delta_t::Real, bcf::Union{Function,Vector}, tol::Real; auto_nc::Bool=true, n_c::Int=100_000, truncation::Symbol=:rel, cap_rank::Int=100_000, low_rank_svd::Bool=false, svd_filtering_tol::Real=0, ftype::DataType=Float64, max_rank::Int=100_000)
     # this is the version for a single coupling operator, the version for multiple coupling operators is below. 
     # TODO: Merge it with multiple coupling version. Currently multi coupling is still slower due to some extra overhead (building i_tens).
-    @assert s' == s "`s` must be hermitian"
+    @assert s' == s "`s` must be hermitian (s' == s). If it is hermitian up to rounding, pass Hermitian(s)."
 
     s_vals, u = eigen(Hermitian(s))
     p, s_vals = degeneracy_filter(s_vals)
@@ -406,7 +406,7 @@ function uniTEMPO(s_ops::AbstractVector, delta_t::Real, bcf::Union{Function,Arra
     for s in s_ops
         @assert size(s, 1) == size(s, 2) "`s` must be square matrices"
         @assert size(s_ops[1]) == size(s) "All coupling operators must have the same dimension"
-        @assert s' == s "All coupling operators must be hermitian"
+        @assert s' == s "All coupling operators must be hermitian (s' == s). If one is hermitian up to rounding, pass Hermitian(s)."
         s_vals_, u = eigen(Hermitian(s))
         p, s_vals_ = degeneracy_filter(s_vals_)
         u_super = Matrix(kron(transpose(u'), u))

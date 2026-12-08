@@ -20,6 +20,7 @@ end
 
 @testset "unitempo" begin
     include("unitempo/t01_compute_eta.jl")
+    include("unitempo/t12_unitempo_paths.jl")
 end
 
 @testset "process_tensors" begin

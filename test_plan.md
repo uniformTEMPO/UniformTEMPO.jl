@@ -234,14 +234,20 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Done: `test/process_tensors/t11_floquet_process_tensor.jl`. B17 (T ≤ 0 accepted, T < Δt/2 failed; docstring) fixed. Settles the T04(b) question: not added. Whether the tests should also fix the order of the half steps is open in issue #6.
 
 **T12: `uniTEMPO` path values and basis handling** *(Unit)*
-- Covers: `uniTEMPO` with a single coupling operator (including the degeneracy filter), and `pt(path)`.
-- Setup: exponential BCF from T01, `tol = 1e-9`.
-  - (a) `σz` with 20 random paths of length 100.
-  - (b) 3-level `s = diag(1, 1, −1)` (degenerate) with random paths.
-  - (c) Non-diagonal `s' = U s U†` for a random unitary U.
-- Reference: `exact_gaussian_influence` (validated in T01) for (a) and (b); unitary covariance for (c): with `h_s' = U h_s U†` and `ρ₀' = U ρ₀ U†`, the result must be `ρ'(t) = U ρ(t) U†`.
-- Checks: all paths agree with the reference, and the evolutions in (c) agree.
-- Tolerance: the SVD `tol`; values ~1e-6 or tighter for `tol = 1e-9`.
+- Covers: `uniTEMPO` with a single coupling operator (including the degeneracy filter and the eigenbasis rotation), the list form with one operator for (c), and `pt(path)`.
+- Setup: exponential BCF from T01 (g = 0.5, κ = Ω = 1), Δt = 0.1; 20 random Liouville paths of 400 steps (seeded), longer than the memory cutoff (n_c = 128 to 256), so that the cutoff enters the comparison.
+  - (a) `σz` at tol ∈ {1e-7, 1e-9, 1e-11} (bond dimensions 12, 18, 25).
+  - (b) 3-level `s = diag(1, 1, −1)` (degenerate), same tolerances.
+  - (c) Rotated `s′ = V s V⁻¹`, `V = exp(iH)` with a random Hermitian H, for σz and for diag(1, 1, −1), passed as `Hermitian(s′)` in the single and the list form; random `h_s` and ρ₀, n = 100.
+- Reference: `exact_gaussian_influence` (validated in T01), which keeps the whole memory and is not compressed, for (a) and (b); for (b) also the exact identity that the influence functional depends only on the eigenvalues along the path (level 2 of `s` mapped onto level 1 of σz); unitary covariance for (c), `ρ′(t) = V ρ(t) V⁻¹` with `h′ = V h V⁻¹` and `ρ₀′ = V ρ₀ V⁻¹`.
+- Checks:
+  - (a), (b) Every path value is within 1000·tol of the reference at each tol, and the maximum error falls as tol falls.
+  - (b) `bond_dim` equals that of σz, and `pt₃(path)` equals the σz tensor on the mapped path.
+  - (c) The rotated dynamics equal the rotated reference at all steps, in both forms.
+  - The exact hermiticity check (B18): `σz + 1e-16|1⟩⟨2|` is rejected in both forms, and accepted as `Hermitian(s)`.
+- Tolerance: (a), (b) 1000·tol: the path error follows the SVD cutoff with a prefactor that tol does not fix (observed at most 134·tol over seeds 1–20, at tol = 1e-11 for the degenerate `s`; 6.6e-6, 6.4e-8, 1.3e-9 for diag(1, 1, −1) and 1.4e-6, 1.2e-8, 2.3e-10 for σz). (b) identity atol 1e-12, the same influence network (observed exactly 0). (c) atol 1e-10: the network depends only on the eigenvalues of `s`, which agree to about 1e-15, so the tensors differ by the change of basis (observed at most 3.3e-13).
+- Runtime: about 26 s on its own, of which about 12 s is the compilation of `uniTEMPO`; about 5 s within the full suite.
+- Done: `test/unitempo/t12_unitempo_paths.jl`. K15 confirmed and logged as B18: the exact check `s' == s` is kept (decided at T12), and the messages and the `uniTEMPO` docstring now point to `Hermitian(s)`; whether the check should be approximate is open in issue #7.
 
 **T13: `uniTEMPO` input forms and options** *(Unit)*
 - Covers: the keyword options of `uniTEMPO` and its input checks.
@@ -482,7 +488,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 | K12 | The ODE backend uses the `Tsit5` default tolerances (reltol 1e-3), which may be less accurate than the midpoint rule it replaces. | `ext/UniTEMPOOrdinaryDiffEqExt.jl:15` | T27 |
 | K13 | `docs/src/troubleshooting.md` says the Trotter error is linear without OrdinaryDiffEq; the midpoint rule in `local_channel` should give second order. Confirmed in T04 for the bath-free case (ratio 4.00), which also contradicts `troubleshooting.md:5` ("quadratic"). Logged as B07, open: fixed on the docs branch (8.6). | `docs/src/troubleshooting.md:29` | T04 |
 | K14 | The ITensors extension `@eval`s a constant and an export into `UniformTEMPO` from its `__init__`; check for warnings and precompilation problems. | `ext/UniTEMPOITensorsExt.jl:36–41` | T26 |
-| K15 | Hermiticity is checked with exact equality `s' == s`, so a numerically Hermitian matrix such as `U*s*U'` is rejected. | `unitempo_base.jl:299, 408, 593` | T12(c) |
+| K15 | Hermiticity is checked with exact equality `s' == s`, so a numerically Hermitian matrix such as `exp(iH) s exp(−iH)` is rejected. Confirmed in T12 and logged as B18: the exact check is kept and `Hermitian(s)` is documented; the criterion is open in issue #7. | `unitempo_base.jl:300, 409, 596` | T12 (done) |
 | K19 | *Known behaviour (maintainers), not a bug.* Below some Trotter step, the `uniTEMPO` error stops falling and rises again: at a fixed `tol` the compression gets less accurate as Δt shrinks. The cause is not established; the per-step influence scales as Δt², and finite precision is one candidate. Pure dephasing (T16 bath, η₁ exact, no Trotter error, t ≤ 10): the maximum trace distance is 2e-7, 5e-9 and 2e-10 at Δt = 0.1, but 5e-3, 1e-3 and 4e-4 at Δt = 0.0025, for tol = 1e-10, 1e-12 and 1e-14. With `h_s` (the T16 model, tol 1e-14), the error falls as Δt² down to Δt ≈ 0.02 and rises below that. Shown in issue #3. Whether the compression can be improved is an open question. Already documented in `docs/src/troubleshooting.md:5`: "Fixing the tolerance while decreasing the time-step will yield lower bond dimensions and thus convergence with respect to the bond dimension can be lost." | `unitempo_base.jl` (`uniTEMPO`, iTEBD compression) | T16; every Δt-convergence test |
 
 ### 8.3 Error handling (minor)
