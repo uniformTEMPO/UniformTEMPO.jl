@@ -363,7 +363,7 @@ The map can be applied as follows
 """
 function channel(pt::UniformPTMPO, n::Int; h_s::Union{Nothing,AbstractMatrix{<:Number},Function}=nothing)
     if typeof(h_s) <: Function
-        return channel(pt, n, h_s)
+        return channel_time_dependent(pt, n, h_s)
     end
 
     q = reshape(include_system_hamiltonian(pt, h_s).q, size(pt.q, 1) * size(pt.q, 2), size(pt.q, 1) * size(pt.q, 2))
@@ -380,7 +380,14 @@ function channel(pt::UniformPTMPO, n::Int; h_s::Union{Nothing,AbstractMatrix{<:N
     end
     return Φ_t
 end
-function channel(pt::UniformPTMPO, n::Int, h_s::Function)
+
+"""
+    channel_time_dependent(pt::UniformPTMPO, n::Int, h_s::Function)
+
+Dynamical maps with a time-dependent system Hamiltonian `h_s(t)`, called by `channel` when its keyword `h_s` is a function. Each step applies the local channel of the first half step, the process tensor, and the local channel of the second half step.
+"""
+function channel_time_dependent(pt::UniformPTMPO, n::Int, h_s::Function)
+    @assert typeof(h_s(0)) <: AbstractMatrix{<:Number} "Function h_s must return a matrix."
     @assert size(h_s(0)) == (pt.s_dim, pt.s_dim) "Hamiltonian has invalid shape."
 
     Φ_t = Vector{Matrix{eltype(pt)}}(undef, n + 1)
@@ -405,6 +412,7 @@ end
     choi_channel(pt::UniformPTMPO, n::Int; h_s::Union{Nothing,AbstractMatrix{<:Number},Function}=nothing)
 
 compute the dynamical map for given hamiltonian `h_s` for `n` time-steps in choi representation.
+Returns the Choi state ``C = (1/d) Σ_{kl} |k⟩⟨l| ⊗ Φ(|k⟩⟨l|)`` of each channel, normalised to unit trace, with the input in the first and the output in the second factor of `kron`.
 """
 function choi_channel(pt::UniformPTMPO, n::Int; h_s::Union{Nothing,AbstractMatrix{<:Number},Function}=nothing)
     Φ_t = channel(pt, n; h_s=h_s)

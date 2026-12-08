@@ -139,14 +139,15 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Done: `test/process_tensors/t04_time_dependent_hamiltonian.jl`. C8 fixed for `evolve` (B08). K13 confirmed and logged as B07 (open, docs branch). A driven qubit coupled to a pseudomode (`h(t) = σz + cos(ωt)σx`, against a fine-step GKSL reference) was probed, ratios 4.004 and 4.011, but not added; whether to add it is open.
 
 **T05: `channel` and `choi_channel`** *(Unit)*
-- Covers: `channel`, `choi_channel`, with constant and time-dependent `h_s`.
-- Setup: pseudomode process tensor from T02(b); `h_s = 0.5σx`; random state ρ₀; n = 50.
-- Reference: `evolve` (validated in T02–T04) and the CPTP properties.
+- Covers: `channel`, `choi_channel`, with no, constant and time-dependent `h_s`.
+- Setup: pseudomode process tensor from T02(b) (Nb = 6, 0.2σz + 0.4σy inside the GKSL Hamiltonian); Δt = 0.1, n = 50. Cases: (a) no `h_s`; (b) `h_s = 0.5σx`; (c) `h_s = t -> 0.5 cos(ωt) σx`, ω = 2.
+- Reference: (a) the exact reduced map `ρ ↦ Tr_B[e^{𝓛kΔt}(ρ ⊗ |0⟩⟨0|)]`, built with `superoperator`, `lindbladian` and `ptrace_bath`; (b), (c) the matrix of `ρ ↦ evolve(pt, ρ, n; h_s)[k]` (validated in T02–T04), column μ from the basis matrix E_μ, which pins every entry without a random state; the CPTP properties.
 - Checks, at every step:
-  - `Φ_t[k] * vec(ρ₀)` equals `evolve`.
-  - The Choi matrix is Hermitian, positive semidefinite (eigenvalues ≥ −1e-10) and has trace 1.
-  - Tracing out the output gives `I/d` (trace preservation).
-- Tolerance: floating point.
+  - `Φ_t[k]` equals the reference; `t -> 0.5σx` gives the same maps as `0.5σx`.
+  - For (a)–(c), `choi_channel` equals `C = (1/d) Σ_kl |k⟩⟨l| ⊗ Φ(|k⟩⟨l|)` built from `channel` (input in the first `kron` factor); `C` is Hermitian, positive semidefinite (eigenvalues ≥ −1e-10), has trace 1, and tracing out the output gives `I/d`.
+  - The assertions fire for an `h_s` that returns a scalar or a wrongly sized matrix; the positional form `channel(pt, n, h)` is a `MethodError` (C8).
+- Tolerance: atol 1e-10 on the Frobenius norm: (a) has no Trotter error, (b) and (c) compare the same products in a different order, and every map is exactly CPTP. Observed at most 1.7e-14. No randomness.
+- Done: `test/process_tensors/t05_channel.jl`. C8 fixed for `channel`, with the "must return a matrix" assertion of `evolve` added (B08). The `choi_channel` docstring now states the Choi convention (B09).
 
 **T06: Process tensor algebra `^` and `*`** *(Unit)*
 - Covers: `^(pt, y)`, `*(pt, Φ)`, `*(Φ, pt)`.
@@ -541,7 +542,7 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 | C5 | `cap_rank` silently caps the bond dimension; `max_rank` throws. Similar names, opposite behaviour. | `uniTEMPO` | Decide on clearer names or docstring wording. | T13 |
 | C6 | Combination functions check time steps differently and only `+` accepts Δt with 2Δt. | `+`, `combine_no_trotter`, `triangular_combine` | As K8 and K18. | T21, T24 |
 | C7 | `process_tensor` declares `h_s::Function`, then throws a string. | `:547, 565` | As K16. | T10 |
-| C8 | `evolve`, `channel` and `two_point_correlations` have public positional-`h_s::Function` methods (dispatch helpers), so a time-dependent `h_s` can be passed positionally or as keyword; only the keyword form is documented. Every other function takes an optional `h_s` as a keyword. Also for T18: the stationary `two_point_correlations` docstring (`:452`) lists `Function` for `h_s`, but the method (`:489`) accepts only a matrix. | `:279, 377, 493` | **Decided (T04):** rename each helper to an unexported function (`evolve_time_dependent`, …) called from the keyword method; the optional `h_s` is then a keyword everywhere (B08). | T04 (`evolve`, done), T05, T18 |
+| C8 | `evolve`, `channel` and `two_point_correlations` have public positional-`h_s::Function` methods (dispatch helpers), so a time-dependent `h_s` can be passed positionally or as keyword; only the keyword form is documented. Every other function takes an optional `h_s` as a keyword. Also for T18: the stationary `two_point_correlations` docstring (`:452`) lists `Function` for `h_s`, but the method (`:489`) accepts only a matrix. | `:279, 377, 493` | **Decided (T04):** rename each helper to an unexported function (`evolve_time_dependent`, …) called from the keyword method; the optional `h_s` is then a keyword everywhere (B08). | T04 (`evolve`, done), T05 (`channel`, done), T18 |
 | C9 | Every `ρ_0` accepts a system density matrix or a full `bond_dim × d²` state; only `evolve` said so. | all functions taking `ρ_0` | One sentence per docstring. | B02 |
 | C10 | Operator forms: two-point functions take plain operators (left-acting) or superoperators; `susceptibility` only plain operators; three- and four-point only superoperators. | correlation functions | D5. | D5 |
 | C11 | Argument order and labels: time-domain functions put times before operators `(ρ_0, n_1, n_2, o_1, o_2)`, Fourier ones after `(ρ_0, o_1, o_2, ω)`; the four-point one interleaves `(ω_12, n_23, ω_34)` and returns rows ω_34, columns ω_12; `n_2` is an interval, `n_23` is named by an operator pair, `process_tensor` takes absolute steps. | correlation functions, `process_tensor` | D5. | D5 |

@@ -128,7 +128,7 @@ Otherwise the local dynamics within a time step is approximated by the midpoint 
 ```
 
 ## B08: Undocumented public methods taking a time-dependent `h_s` positionally (minor)
-Found in T04 (`test(T04): evolve with a time-dependent Hamiltonian converges at second order`; C8 of `test_plan.md` §8.8). Status: fixed in T04 for `evolve`; `channel` follows in T05, `two_point_correlations` in T18.
+Found in T04 (`test(T04): evolve with a time-dependent Hamiltonian converges at second order`; C8 of `test_plan.md` §8.8). Status: fixed in T04 for `evolve` and in T05 for `channel`; `two_point_correlations` follows in T18.
 
 **Problem.** Every exported function takes an optional `h_s` as a keyword. Julia does not dispatch on keywords, so `evolve`, `channel` and `two_point_correlations` forward a function `h_s` to a second method that takes it positionally. Those methods were public but undocumented, so `evolve(pt, ρ_0, n, h)` worked for a function `h` and raised a `MethodError` for a matrix. At `src/uniform_process_tensors.jl:263, 279`:
 ```julia
@@ -141,3 +141,16 @@ function evolve(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::Int, h_s::F
 function evolve_time_dependent(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::Int, h_s::Function; return_full::Bool=false)
 ```
 Nothing in `examples/`, `docs/`, `ext/` or `test/` used the positional form.
+
+In T05, `channel(pt, n, h_s::Function)` likewise became `channel_time_dependent`. It also gains the assertion `"Function h_s must return a matrix."` of `evolve`, so that a scalar `h_s` is rejected with the same message by both functions.
+
+## B09: The `choi_channel` docstring does not state the Choi convention (minor)
+Found in T05 (`test(T05): channel and choi_channel`). Status: fixed in T05.
+
+**Problem.** `choi_channel` (`src/uniform_process_tensors.jl:412`, docstring) returned Choi states without saying how they are normalised or which `kron` factor is the input; `pt_to_choi` documents its layout. From `channel_to_choi` (`:343`), the state is `C = (1/d) Σ_kl |k⟩⟨l| ⊗ Φ(|k⟩⟨l|)`.
+
+**Fix.** One sentence added to the docstring:
+```
+Returns the Choi state ``C = (1/d) Σ_{kl} |k⟩⟨l| ⊗ Φ(|k⟩⟨l|)`` of each channel, normalised to unit trace, with the input in the first and the output in the second factor of `kron`.
+```
+T05 checks `choi_channel` against this definition.
