@@ -27,4 +27,5 @@ end
     include("process_tensors/t03_trivial_process_tensor.jl")
     include("process_tensors/t04_time_dependent_hamiltonian.jl")
     include("process_tensors/t05_channel.jl")
+    include("process_tensors/t06_algebra.jl")
 end

@@ -151,15 +151,17 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 
 **T06: Process tensor algebra `^` and `*`** *(Unit)*
 - Covers: `^(pt, y)`, `*(pt, Φ)`, `*(Φ, pt)`.
-- Setup: pseudomode process tensor from T02(b); two non-commuting unitary channels Φ₁ and Φ₂.
-- Reference: exact identities.
+- Setup: pseudomode process tensor from T02(b) (Nb = 6, 0.2σz + 0.4σy inside the GKSL Hamiltonian), whose `q` is a row-and-column permutation of e^{𝓛Δt}, so `pt^y` is the same model with step yΔt; Δt = 0.1, n = 50. Two non-commuting unitary channels, U₁ = e^{−0.3iσx} and U₂ = e^{−0.5iσz}, built with `superoperator`.
+- Reference: exact identities; the exact reduced maps from `test/exact_references.jl`; the dynamical maps from `channel` (validated in T05), compared as whole matrices, so no random state is needed.
 - Checks:
-  - `(pt^0.5)^2` reproduces `q` and Δt.
-  - `evolve(pt^2, ρ₀, n)` equals every second step of `evolve(pt, ρ₀, 2n)`.
-  - For the trivial process tensor, `evolve(Φ₁ * pt * Φ₂, ρ₀, n)` equals `(Φ₁Φ₂)ⁿ vec(ρ₀)`. This pins down which side is applied first.
-  - Multiplying by the identity channel changes nothing.
-  - The shape assertions fire.
-- Tolerance: floating point; the matrix square root adds roughly 1e-10.
+  - (a) `channel(pt^2, n)[k]` equals `channel(pt, 2n)[2k−1]`; Δt doubles; `bond_dim`, `v_r` and `v_l` are unchanged.
+  - (b) `(pt^0.5)^2` reproduces `q` and Δt; `channel(pt^0.5, 2n)` equals the exact reduced map `Tr_B[e^{𝓛kΔt/2}(· ⊗ |0⟩⟨0|)]` at every half step.
+  - (c) Trivial process tensor: `channel(Φ₁ * pt * Φ₂, n)[k]` equals `(Φ₁Φ₂)^(k−1)`, so Φ₂ acts first. The test also asserts that Φ₁Φ₂ and Φ₂Φ₁ differ.
+  - (d) Pseudomode process tensor: the same product equals the exact joint step `(U₁ ⊗ 1) e^{𝓛Δt}[(U₂ ⊗ 1) · (U₂ ⊗ 1)†] (U₁ ⊗ 1)†`, traced over the bath; with bond dimension 1 in (c), a mix-up of the bath and system legs would go unseen.
+  - (e) The identity channel on either side changes nothing; a wrongly sized Φ gives "Channel shape inconsistent." on both sides; `pt^y` with y = 0 or −1 gives "Power y should be positive." (B10).
+- Tolerance: atol 1e-10 on the Frobenius norm. (a), (c), (d), (e) are exact products (observed at most 2.5e-14). (b) goes through the Schur-based square root of the 144 × 144 matrix `q` (observed 1.1e-13 for `(pt^0.5)^2` and 6.5e-13 against the exact map). No randomness.
+- Runtime: about 16 s on its own, of which about 9 s is the one-off compilation of the non-integer matrix power in `pt^0.5`.
+- Done: `test/process_tensors/t06_algebra.jl`. B10 (`^` accepted y ≤ 0) and B11 (`*` docstrings) fixed. Note: Julia rewrites a literal `pt^-1` as `inv(pt)`, a `MethodError`; only a non-literal `y` reaches the assertion.
 
 **T07: `truncate`** *(Unit)*
 - Covers: `UniformTEMPO.truncate`, and `orthogonalize` through it.

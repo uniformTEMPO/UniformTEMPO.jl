@@ -145,6 +145,7 @@ end
 Take the power of a uniform process tensor to change the time step.
 """
 function ^(pt::UniformPTMPO, y::Real)
+    @assert y > 0 "Power y should be positive."
     q = reshape(pt.q, size(pt.q, 1) * size(pt.q, 2), :)
     return UniformPTMPO(pt.s_dim, pt.delta_t * y, reshape(q^y, size(pt.q)), pt.v_r, pt.v_l)
 end
@@ -153,7 +154,7 @@ end
 """
     *(pt::UniformPTMPO, Φ::AbstractMatrix{<:Number})
 
-Combine a process tensor with a channel Φ on the right.
+Combine a process tensor with a channel `Φ` on the right: `Φ`, a `s_dim^2 × s_dim^2` matrix acting on `vec(ρ)` (as returned by `channel`), is applied to the system before each time step of `pt`.
 """
 function *(pt::UniformPTMPO, Φ::AbstractMatrix{<:Number})
     @assert size(Φ) == (pt.s_dim^2, pt.s_dim^2) "Channel shape inconsistent."
@@ -165,7 +166,7 @@ end
 """
     *(Φ::AbstractMatrix{<:Number}, pt::UniformPTMPO)
 
-Combine a process tensor with a channel Φ on the left.
+Combine a process tensor with a channel `Φ` on the left: `Φ`, a `s_dim^2 × s_dim^2` matrix acting on `vec(ρ)` (as returned by `channel`), is applied to the system after each time step of `pt`.
 """
 function *(Φ::AbstractMatrix{<:Number}, pt::UniformPTMPO)
     @assert size(Φ) == (pt.s_dim^2, pt.s_dim^2) "Channel shape inconsistent."

@@ -154,3 +154,30 @@ Found in T05 (`test(T05): channel and choi_channel`). Status: fixed in T05.
 Returns the Choi state ``C = (1/d) Σ_{kl} |k⟩⟨l| ⊗ Φ(|k⟩⟨l|)`` of each channel, normalised to unit trace, with the input in the first and the output in the second factor of `kron`.
 ```
 T05 checks `choi_channel` against this definition.
+
+## B10: `pt^y` accepts a power y ≤ 0, giving a time step ≤ 0 (minor)
+Found in T06 (`test(T06): process tensor algebra ^ and *`). Status: fixed in T06.
+
+**Problem.** `^(pt, y)` (`src/uniform_process_tensors.jl:147`) builds the result with the struct's default constructor, which has no check, so `pt^0` returns `delta_t = 0` and `pt^y` with y < 0 returns a negative time step with a power of `q⁻¹`, which is not a CP map. This bypasses the `delta_t > 0` rule of `UniformPTMPO(s_dim, delta_t)` and of the constructors (B06):
+```julia
+function ^(pt::UniformPTMPO, y::Real)
+    q = reshape(pt.q, size(pt.q, 1) * size(pt.q, 2), :)
+```
+**Fix.**
+```julia
+function ^(pt::UniformPTMPO, y::Real)
+    @assert y > 0 "Power y should be positive."
+    q = reshape(pt.q, size(pt.q, 1) * size(pt.q, 2), :)
+```
+The only calls in the package, in `+` (`a^0.5`) and `floquet_process_tensor` (a positive ratio), are unaffected. A literal `pt^-1` never reaches `^`: Julia rewrites it as `inv(pt)`, which has no method.
+
+## B11: The `*` docstrings do not say what Φ is or when it acts (minor)
+Found in T06 (`test(T06): process tensor algebra ^ and *`). Status: fixed in T06.
+
+**Problem.** The docstrings of `*(pt, Φ)` and `*(Φ, pt)` (`src/uniform_process_tensors.jl:155, 167`) said only "Combine a process tensor with a channel Φ on the right" (left). They did not say that Φ is a `s_dim^2 × s_dim^2` matrix acting on `vec(ρ)`, nor that `pt * Φ` applies Φ before each time step and `Φ * pt` after it.
+
+**Fix.** Both docstrings now read, with "left" and "after" in the second:
+```
+Combine a process tensor with a channel `Φ` on the right: `Φ`, a `s_dim^2 × s_dim^2` matrix acting on `vec(ρ)` (as returned by `channel`), is applied to the system before each time step of `pt`.
+```
+T06 checks the order with two non-commuting channels.
