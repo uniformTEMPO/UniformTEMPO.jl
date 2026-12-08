@@ -181,3 +181,32 @@ Found in T06 (`test(T06): process tensor algebra ^ and *`). Status: fixed in T06
 Combine a process tensor with a channel `Φ` on the right: `Φ`, a `s_dim^2 × s_dim^2` matrix acting on `vec(ρ)` (as returned by `channel`), is applied to the system before each time step of `pt`.
 ```
 T06 checks the order with two non-commuting channels.
+
+## B12: `truncate` clashes with `Base.truncate`, and its docstring omits the criterion (minor)
+Found in T07 (`test(T07): truncate`; K7 and C4 of `test_plan.md`). Status: fixed in T07.
+
+**Problem.** `truncate` was exported (`src/UniformTEMPO.jl:21`), but Base also exports `truncate`. After `using UniformTEMPO`, an unqualified `truncate(pt, tol)` was therefore an `UndefVarError`, and `Base.truncate` was hidden too. The docstring said only "based on a tolerance `tol`"; neither the criterion nor `pre_svd` was documented.
+
+**Fix.** `truncate` is no longer exported. `UniformTEMPO.truncate`, used by the tests and by `docs/src/reference.md`, is unchanged. Its docstring, and the list of related functions in the `UniformPTMPO` docstring, name it `UniformTEMPO.truncate`, and it now states:
+```
+The process tensor is brought into the canonical form of a uniform MPS, with the boundary `v_r v_lᵀ` included as an extra physical component, and bond indices with singular values `s_i / s_1 ≤ tol` are discarded. With `pre_svd=true` the tensor is first compressed by an SVD over its physical index with a cutoff of 1e-14.
+```
+`docs/src/advanced.md:44` still calls `truncate(pt, 1e-8)` unqualified; that is fixed on the docs branch (§8.6).
+
+## B13: The error of `truncate` scales as √tol, not as tol (minor)
+Found in T07 (`test(T07): truncate`). Status: docstring fixed in T07; whether the scaling is expected is open in issue #4.
+
+**Problem.** `truncate` (`src/uniform_process_tensors.jl:913`) cuts by the Schmidt values of the uniform-MPS norm, which do not bound the error of the process-tensor contraction. The change of gauge alone is exact (2e-13), but on the T02(b) pseudomode tensor (bond dimension 36) the error of `channel` after a cut is 1.1e-5, 7.7e-5, 1.3e-3 and 1.8e-2 for `tol` = 1e-12, 1e-10, 1e-8 and 1e-6, about 10 √`tol`. A `uniTEMPO` tensor shows 1.5–4.4 √`tol`. Path values `pt(path)` hide the effect: at `tol = 1e-12` they agree to 4e-14.
+
+**Fix.** One sentence added to the docstring:
+```
+`tol` is a cutoff on the singular values, not on the error of the dynamics, which can be much larger (it scales roughly as √`tol` in the tests); check convergence by lowering `tol`.
+```
+T07 checks only that the error shrinks as `tol` shrinks.
+
+## B14: The canonical form does not converge on a tensor with an unreachable block (minor)
+Found in T07 (`test(T07): truncate`). Status: open, for discussion in issue #5; no change to `src/`.
+
+**Problem.** `left_orthogonalize` (`src/uniform_MPS.jl:30`) stops when `r'r ∝ I`. For a process tensor with `q` in both diagonal blocks and zero boundary entries on the copy, this is never met: with the system Hamiltonian inside the GKSL Hamiltonian (N_b = 3 or 6, either `pre_svd`), or with the bath part only and `pre_svd = false`, the iteration runs to its limit of 1e4 steps (about 60 s at bond dimension 72) and warns `left decomposition has not converged 0.1115`. The result is still correct: the copy is removed, and the dynamics agree to 2e-12. A likely cause, not checked further, is that only the first block carries the boundary component, so the blocks grow at different rates.
+
+**Test.** T07 builds the redundant tensor from the bath part only, with N_b = 3 and the default `pre_svd = true`, where the iteration converges.

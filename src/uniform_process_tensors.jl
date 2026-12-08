@@ -30,7 +30,7 @@ a struct representing a Uniform process tensor MPO. The second constructor gener
 - `process_tensor` to compute process tensors.
 - `two_point_correlations`, `two_point_correlations_fourier` and `susceptibility` to compute unequal time correlation functions.
 - `spectrum` to compute the transfer matrix spectrum.
-- `truncate` to truncate the bond dimension of the process tensor.
+- `UniformTEMPO.truncate` (not exported) to truncate the bond dimension of the process tensor.
 """
 struct UniformPTMPO
     s_dim::Int
@@ -905,9 +905,10 @@ end
 
 
 """
-    truncate(pt::UniformPTMPO, tol::Real; pre_svd::Bool=true)
+    UniformTEMPO.truncate(pt::UniformPTMPO, tol::Real; pre_svd::Bool=true)
 
-truncate the bond dimension of a UniformPTMPO based on a tolerance `tol`.
+Truncate the bond dimension of a UniformPTMPO. The process tensor is brought into the canonical form of a uniform MPS, with the boundary `v_r v_lᵀ` included as an extra physical component, and bond indices with singular values `s_i / s_1 ≤ tol` are discarded. With `pre_svd=true` the tensor is first compressed by an SVD over its physical index with a cutoff of 1e-14.
+`tol` is a cutoff on the singular values, not on the error of the dynamics, which can be much larger (it scales roughly as √`tol` in the tests); check convergence by lowering `tol`.
 """
 function truncate(pt::UniformPTMPO, tol::Real; pre_svd::Bool=true)
     pt, s = orthogonalize(pt; pre_svd=pre_svd)

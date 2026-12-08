@@ -165,14 +165,19 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 
 **T07: `truncate`** *(Unit)*
 - Covers: `UniformTEMPO.truncate`, and `orthogonalize` through it.
-- Setup:
-  - (a) A redundant process tensor: the T02(b) tensor embedded block-diagonally in twice the bond dimension, with zero boundary entries on the copy.
-  - (b) A `uniTEMPO` process tensor with the spin-boson model of T16.
-- Reference: the untruncated process tensor.
+- Setup: the T02(b) pseudomode process tensor (Nb = 6, bond dimension 36), Δt = 0.1, n = 50; 20 random Liouville paths of length 30 (seeded).
+  - (a) `truncate(pt, 1e-14)`, below every singular value (the smallest `s_i/s_1` is about 1e-13), with `pre_svd` true and false: only the change of gauge.
+  - (a′) Real cuts on the same tensor, `tol` ∈ {1e-6, 1e-8, 1e-10, 1e-12}.
+  - (b) A redundant process tensor: `q` in both diagonal blocks of twice the bond dimension, zero boundary entries on the copy. Built from the bath part alone with Nb = 3 and the default `pre_svd`, where the canonical form converges (B14).
+  - (c) A `uniTEMPO` process tensor of the T16 spin-boson model (tol 1e-12, bond dimension 30), truncated at `tol` ∈ {1e-3, 1e-5, 1e-7, 1e-9}; `evolve` with `h_s = 0.2σz + 0.4σy`, ρ₀ = |+⟩⟨+|, t = 10.
+- Reference: the untruncated process tensor, through `channel` (T05) and `pt(path)`.
 - Checks:
-  - (a) Bond dimension goes back to ≤ the original and path values and `evolve` are unchanged.
-  - (b) Bond dimension does not increase as `tol` grows, and the deviation in `evolve` shrinks as `tol` shrinks.
-- Tolerance: the truncation `tol`.
+  - (a), (b): bond dimension ≤ the original; `channel` and `pt(path)` unchanged; in (b) the redundant tensor itself has the dynamics of the original.
+  - (a′), (c): the bond dimension does not shrink as `tol` shrinks, the deviation shrinks as `tol` shrinks, and the coarsest deviation is above 1e-8.
+  - After `using UniformTEMPO`, `truncate === Base.truncate` (K7).
+- Tolerance: atol 1e-10 in (a), (b): canonical form iterated to 1e-14 and fixed points from an eigensolver (observed at most 3e-13; paths at most 8.3e-14 over seeds 1–20). (a′), (c) check orderings only, because the error is not of order `tol` (B13). Observed in (a′): bond dimensions 7, 11, 17, 29 and errors 1.8e-2, 1.3e-3, 7.7e-5, 1.1e-5; in (c): bond dimensions 3, 6, 9, 13 and errors 9.3e-2, 4.7e-3, 1.1e-3, 1.4e-4.
+- Runtime: about 25 s on its own, mostly compilation and `uniTEMPO`.
+- Done: `test/process_tensors/t07_truncate.jl`. B12 (K7 and the C4 docstring) fixed; B13 docstring fixed, open in issue #4; B14 open in issue #5. The plan's original (a), "dynamics unchanged after a cut at 1e-12", was dropped with approval (B13).
 
 **T08: `spectrum`** *(Unit)*
 - Covers: `spectrum`, including `enforce_physical`.
@@ -449,7 +454,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 | # | Issue | Where | Proposed fix | Reached in |
 |---|---|---|---|---|
 | K1 | *Confirmed.* `four_point_correlations_fourier` asserts `size(h_s)`, but `h_s` defaults to `nothing`. Calls without `h_s` fail with `MethodError`, including `three_point_…`, which delegates to it. | `uniform_process_tensors.jl:774` | Check the shape only when `h_s` is given. | T20 |
-| K7 | *Confirmed.* The exported `truncate` clashes with `Base.truncate`: after `using UniformTEMPO`, `truncate` is an `UndefVarError` in user code, and `Base.truncate` is hidden as well. | `UniformTEMPO.jl:21` | Add a method to `Base.truncate` (works unqualified; `UniformTEMPO.truncate` keeps working), or stop exporting it. | T07 |
+| K7 | *Confirmed.* The exported `truncate` clashes with `Base.truncate`: after `using UniformTEMPO`, `truncate` is an `UndefVarError` in user code, and `Base.truncate` is hidden as well. | `UniformTEMPO.jl:21` | Add a method to `Base.truncate` (works unqualified; `UniformTEMPO.truncate` keeps working), or stop exporting it. **Decided (T07):** no longer exported (B12). | T07 (done) |
 | K8 | *Confirmed.* `+` with time steps Δt and 2Δt returns `delta_t = Δt`, while the combined propagator spans 2Δt (probe: 0.1 + 0.2 gives 0.1). `include_system_hamiltonian` and `evolve` then use the wrong step. | `uniform_process_tensors.jl:122` | Return `b.delta_t` in the 2Δt branch. | T21 |
 | K9 | *Confirmed.* `uniTEMPO(...; ftype = Float32)` cannot finish: `get_boundaries_uniTEMPO` dispatches to `EigsolveGeneric()`, which has no method. | `unitempo_base.jl:177`, `UniformTEMPO.jl:18` | Add the missing method, using KrylovKit, which works for any number type. | T13 |
 | K10 | *Confirmed.* `degeneracy_filter` throws `InexactError` when all values are zero, so `uniTEMPO` crashes for a coupling operator proportional to the identity, or zero. | `unitempo_base.jl:151` | Handle the all-zero input explicitly. | T13 |
@@ -520,7 +525,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 - `docs/src` typos: funcion, callabe, dynmaics, forerver, intialize, reserviors, evironments, independet, smalles, and the link text "frourier"; also the claim in K13 (B07).
 - `examples/` typos: copuling, psuedomode; the sign question in K6.
 - `docs/src/examples/process_tensors.md:39` writes `t_2 - t_2` where `examples/process_tensors.jl` has `t_2 - t_1`.
-- `docs/src/advanced.md:44` calls `truncate(pt, 1e-8)` unqualified, which fails after `using UniformTEMPO` (K7).
+- `docs/src/advanced.md:44` calls `truncate(pt, 1e-8)` unqualified, which fails after `using UniformTEMPO` (K7); since B12 it must read `UniformTEMPO.truncate(pt, 1e-8)`.
 
 ### 8.7 How these are fixed
 
@@ -540,7 +545,7 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 | C1 | `ρ_0` is the bath state in the `UniformPTMPO_from_*` constructors but the system state everywhere else; the `kron(system, bath)` ordering was not documented. | `uniform_process_tensors.jl:178–216` | Rename to `ρ_b`; state the ordering. | B02 |
 | C2 | `delta_t` is the first argument of `UniformPTMPO_from_*` but the second of `UniformPTMPO` and `uniTEMPO`; `UniformPTMPO_from_GKSL(delta_t, H, L_ops, ρ_b)` is not `from_hamiltonian(delta_t, H, ρ_b)` plus a trailing argument. | constructors | **Kept** (decided at T02). The order is documented in the docstrings (B02); reordering would break `examples/spin_boson.jl`, `examples/jaynes_cummings.jl` and the existing assertion in `test_uniform_process_tensors.jl:30`. | T02 (done) |
 | C3 | `floquet_process_tensor(pt, h_s, Δt)`: `Δt` is the period, elsewhere the time step. | `:815` | Rename to `T`. | B02 |
-| C4 | `tol` has three meanings. `uniTEMPO` (default `:rel`) keeps singular values until their cumulative sum reaches 1−tol of the total. `truncate` keeps sᵢ/s₁ > tol. `triangular_combine` keeps s1ᵢs2ⱼ > tol·s1₁s2₁. `:abs` is relative to the largest singular value. No docstring states the criterion. | `new_rank`, `truncate`, `triangular_combine`, `uniTEMPO` | State the criterion in each docstring; decide on the name `:abs`. | T07, T13, T24 |
+| C4 | `tol` has three meanings. `uniTEMPO` (default `:rel`) keeps singular values until their cumulative sum reaches 1−tol of the total. `truncate` keeps sᵢ/s₁ > tol. `triangular_combine` keeps s1ᵢs2ⱼ > tol·s1₁s2₁. `:abs` is relative to the largest singular value. No docstring states the criterion. | `new_rank`, `truncate`, `triangular_combine`, `uniTEMPO` | State the criterion in each docstring; decide on the name `:abs`. | T07 (`truncate`, done: B12), T13, T24 |
 | C5 | `cap_rank` silently caps the bond dimension; `max_rank` throws. Similar names, opposite behaviour. | `uniTEMPO` | Decide on clearer names or docstring wording. | T13 |
 | C6 | Combination functions check time steps differently and only `+` accepts Δt with 2Δt. | `+`, `combine_no_trotter`, `triangular_combine` | As K8 and K18. | T21, T24 |
 | C7 | `process_tensor` declares `h_s::Function`, then throws a string. | `:547, 565` | As K16. | T10 |
