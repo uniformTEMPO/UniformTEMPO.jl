@@ -193,14 +193,16 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Done: `test/process_tensors/t08_spectrum.jl`. B15 (docstring formula, sorting, principal logarithm, `enforce_physical`; C15 `enforce_physical::Bool`) fixed.
 
 **T09: `steadystate`** *(Unit)*
-- Covers: `steadystate` with the default Krylov solver and with `ED = true`, plus `return_full`.
-- Setup: pseudomode process tensor with the system Hamiltonian inside `H` (so it is exact).
-- Reference: the null vector of `𝓛`.
+- Covers: `steadystate` with the default Krylov solver and with `ED = true`, plus `return_full` and the keyword `h_s`.
+- Setup: pseudomode process tensor from T02(b), with the system Hamiltonian inside `H` (so it is exact; its bath index is the physical bath Liouville index). The Krylov solver starts from a random vector, so the test is seeded. For `h_s`, the same model with the bath part only.
+- Reference: the null vector of `𝓛` (asserted 1-dimensional), normalised to trace 1: its system state, and the joint state in the process-tensor layout of T02.
 - Checks:
-  - Both solvers agree with each other and with the reference.
-  - The result is Hermitian, has trace 1 and is positive semidefinite.
-  - The `return_full` state is invariant under one step of `q`.
-- Tolerance: floating point, or the Krylov tolerance.
+  - Both solvers agree with each other and with the reference; the result is Hermitian, has trace 1 and is positive semidefinite.
+  - `return_full` (both solvers) equals the exact joint state, is invariant under one step of `q`, and `evolve` from it stays at ρ_ss for 20 steps.
+  - `steadystate(pt_b; h_s = h)` equals `steadystate(include_system_hamiltonian(pt_b, h))`, with `ED` (atol 1e-12) and with Krylov.
+- Tolerance: atol 1e-10. The Krylov residual tolerance 1e-12 divided by the gap |1 − λ₂| ≈ 0.04 of `q` gives about 3e-11; `ED` is limited by the eigenvector conditioning. Observed at most 3.2e-13 over seeds 1–20.
+- Runtime: about 15 s on its own.
+- Done: `test/process_tensors/t09_steadystate.jl`. No change to `src/`. C15: the uppercase keyword `ED` is kept, since `docs/src/troubleshooting.md:35` documents it. The `steadystate` docstring (normalisation and shape of `return_full`, solver choice, unique steady state) is left as it is (decided at T09).
 
 **T10: `process_tensor` and `pt_to_choi`** *(Unit)*
 - Covers: `process_tensor`, both with and without ρ₀, and `pt_to_choi`.
@@ -558,7 +560,7 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 | C12 | Incomplete stationary/transient pairs: `susceptibility` only stationary, `two_point_correlations_fourier_schur` only transient; no time-domain three- or four-point function. | correlation functions | D5. | D5 |
 | C13 | The stationary forms drop the positional `ρ_0`, so `two_point_correlations_fourier(pt, ρ_0, o_1, ω)` (with `o_2` forgotten) silently runs the stationary method with `o_1 := ρ_0`. | `:628, 654` | D5; for example `ρ_0` as a keyword. | D5 |
 | C14 | The transform convention `∫₀^∞ e^{+iωt}` is not stated; examples evaluate at −ω (K6). | Fourier functions | D5. | D5 |
-| C15 | Small naming mismatches. `compute_η(bcf, delta_t, n)` reverses the order used by `uniTEMPO` and `exact_gaussian_influence`, and returns n+1 values. The same Liouville path is `μ_path` in `pt(μ_path)` and `ν_path` in `exact_gaussian_influence`. `steadystate` has an uppercase keyword `ED`. `spectrum`'s `enforce_physical` is untyped. `UniformPTMPOITensor` stores `(v_l, v_r)`, `UniformPTMPO` stores `(v_r, v_l)`. | various | Decide per item. | T01 (`compute_η`, path names), T08 (`enforce_physical::Bool`, done: B15), T09, T26 |
+| C15 | Small naming mismatches. `compute_η(bcf, delta_t, n)` reverses the order used by `uniTEMPO` and `exact_gaussian_influence`, and returns n+1 values. The same Liouville path is `μ_path` in `pt(μ_path)` and `ν_path` in `exact_gaussian_influence`. `steadystate` has an uppercase keyword `ED`. `spectrum`'s `enforce_physical` is untyped. `UniformPTMPOITensor` stores `(v_l, v_r)`, `UniformPTMPO` stores `(v_r, v_l)`. | various | Decide per item. | T01 (`compute_η`, path names), T08 (`enforce_physical::Bool`, done: B15), T09 (`ED` kept, documented in `docs/src/troubleshooting.md:35`), T26 |
 
 ## 9. Decisions
 
