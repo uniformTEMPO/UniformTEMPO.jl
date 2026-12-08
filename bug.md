@@ -112,3 +112,32 @@ function UniformPTMPO_from_channel(delta_t::Real, Φ::AbstractMatrix{<:Number}, 
     @assert delta_t > 0 "Time step delta_t should be positive."
     e_dim = size(ρ_b, 1)
 ```
+
+## B07: The troubleshooting page says the Trotter error is linear without OrdinaryDiffEq (minor)
+Found in T04 (`test(T04): evolve with a time-dependent Hamiltonian converges at second order`; K13 of `test_plan.md`). Status: open, to be fixed on the docs branch (`test_plan.md` §8.6).
+
+**Problem.** `docs/src/troubleshooting.md:29`, on driven systems:
+```
+For driven systems it is moreover recommended to load `OrdinaryDiffEq` package in order to activate exact integration of the local dynmaics. Otherwise the Trotter error will be linear.
+```
+Without OrdinaryDiffEq, `local_channel` (`src/uniform_process_tensors.jl:241`) evaluates `h_s` at the midpoint of each half step, and `evolve` applies half step, process tensor, half step: a symmetric splitting, second order in `delta_t`. T04 measures an error ratio of 4.00 per halving of Δt. The sentence also contradicts `troubleshooting.md:5` ("Convergence with the Trotter step `delta_t` is quadratic").
+
+**Proposed fix** (docs branch), replacing the last sentence:
+```
+Otherwise the local dynamics within a time step is approximated by the midpoint rule, which is also second order in `delta_t`.
+```
+
+## B08: Undocumented public methods taking a time-dependent `h_s` positionally (minor)
+Found in T04 (`test(T04): evolve with a time-dependent Hamiltonian converges at second order`; C8 of `test_plan.md` §8.8). Status: fixed in T04 for `evolve`; `channel` follows in T05, `two_point_correlations` in T18.
+
+**Problem.** Every exported function takes an optional `h_s` as a keyword. Julia does not dispatch on keywords, so `evolve`, `channel` and `two_point_correlations` forward a function `h_s` to a second method that takes it positionally. Those methods were public but undocumented, so `evolve(pt, ρ_0, n, h)` worked for a function `h` and raised a `MethodError` for a matrix. At `src/uniform_process_tensors.jl:263, 279`:
+```julia
+        return evolve(pt, ρ_0, n, h_s, return_full=return_full)
+function evolve(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::Int, h_s::Function; return_full::Bool=false)
+```
+**Fix.** The helper is renamed to an unexported function with a docstring; its body is unchanged, so the keyword call gives identical results:
+```julia
+        return evolve_time_dependent(pt, ρ_0, n, h_s; return_full=return_full)
+function evolve_time_dependent(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::Int, h_s::Function; return_full::Bool=false)
+```
+Nothing in `examples/`, `docs/`, `ext/` or `test/` used the positional form.

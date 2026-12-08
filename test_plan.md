@@ -127,12 +127,16 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 
 **T04: `evolve` with a time-dependent Hamiltonian converges at second order** *(Unit)*
 - Covers: `evolve(...; h_s::Function)` and the basic midpoint `local_channel`.
-- Setup: trivial process tensor; `h(t) = (1 + cos ωt) σx` with ω = 2, which commutes with itself at all times; final time t = 5.
-- Reference: `U(t) = exp(−i σx (t + sin(ωt)/ω))`, analytic.
+- Setup:
+  - (a) Trivial process tensor; `h(t) = (1 + cos ωt) σx` with ω = 2, which commutes with itself at all times; ρ₀ = |0⟩⟨0|; final time t = 5; Δt ∈ {0.1, 0.05, 0.025}.
+  - (c) Qubit plus a damped pseudomode from `UniformPTMPO_from_GKSL` (g = 0.5, κ = Ω = 1, Nb = 4, coupling σx), so that the order of the half steps around the process tensor matters; `h_0 = 0.2σz + 0.4σy`; Δt = 0.1, n = 50.
+- Reference: `U(t) = exp(−i σx (t + sin(ωt)/ω))`, analytic, for (a); `evolve` with the matrix `h_0` (T03) for (c).
 - Checks:
-  - Error at Δt = 0.1 and 0.05, with ratio in [3, 5].
-  - A function returning a constant matrix gives the same result as the matrix.
-- Tolerance: Trotter O(Δt²), checked through the ratio.
+  - (a) The maximum Frobenius error over all steps falls by a factor in [3, 5] at each halving of Δt (two ratios, which rule out a constant offset). Observed: 2.95e-4, 7.37e-5, 1.84e-5; ratios 3.9995 and 3.9999.
+  - (c) `h_s = t -> h_0` gives the same states and the same `return_full` state as `h_s = h_0`.
+  - (c) The assertions fire for an `h_s` that returns a scalar or a wrongly sized matrix; the positional form `evolve(pt, ρ_0, n, h)` is a `MethodError` (C8).
+- Tolerance: Trotter O(Δt²), checked through the ratio; atol 1e-10 in (c), where the two routes differ only by rounding (observed 3.6e-15). No randomness.
+- Done: `test/process_tensors/t04_time_dependent_hamiltonian.jl`. C8 fixed for `evolve` (B08). K13 confirmed and logged as B07 (open, docs branch). A driven qubit coupled to a pseudomode (`h(t) = σz + cos(ωt)σx`, against a fine-step GKSL reference) was probed, ratios 4.004 and 4.011, but not added; whether to add it is open.
 
 **T05: `channel` and `choi_channel`** *(Unit)*
 - Covers: `channel`, `choi_channel`, with constant and time-dependent `h_s`.
@@ -457,10 +461,10 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 | K6 | `examples/spin_boson_fdt.jl` evaluates the FDT at −ω; the convention derived in T23 suggests +ω. | example | T23 |
 | K11 | `compute_η` uses an absolute `hcubature` tolerance of 1e-7, while η scales with Δt². Confirmed in T01 for the diagonal tile η₁ only (relative error 2.4e-3 at Δt = 0.01); the square tiles are accurate to about 1e-14. Open as issue #3 (B03), tracked by `@test_broken`. | `unitempo_base.jl:36–37` | T01 |
 | K12 | The ODE backend uses the `Tsit5` default tolerances (reltol 1e-3), which may be less accurate than the midpoint rule it replaces. | `ext/UniTEMPOOrdinaryDiffEqExt.jl:15` | T27 |
-| K13 | `docs/src/troubleshooting.md` says the Trotter error is linear without OrdinaryDiffEq; the midpoint rule in `local_channel` should give second order. | docs | T04 |
+| K13 | `docs/src/troubleshooting.md` says the Trotter error is linear without OrdinaryDiffEq; the midpoint rule in `local_channel` should give second order. Confirmed in T04 for the bath-free case (ratio 4.00), which also contradicts `troubleshooting.md:5` ("quadratic"). Logged as B07, open: fixed on the docs branch (8.6). | `docs/src/troubleshooting.md:29` | T04 |
 | K14 | The ITensors extension `@eval`s a constant and an export into `UniformTEMPO` from its `__init__`; check for warnings and precompilation problems. | `ext/UniTEMPOITensorsExt.jl:36–41` | T26 |
 | K15 | Hermiticity is checked with exact equality `s' == s`, so a numerically Hermitian matrix such as `U*s*U'` is rejected. | `unitempo_base.jl:299, 408, 593` | T12(c) |
-| K19 | *Known behaviour (maintainers), not a bug.* Below some Trotter step, the `uniTEMPO` error stops falling and rises again: at a fixed `tol` the compression gets less accurate as Δt shrinks. The cause is not established; the per-step influence scales as Δt², and finite precision is one candidate. Pure dephasing (T16 bath, η₁ exact, no Trotter error, t ≤ 10): the maximum trace distance is 2e-7, 5e-9 and 2e-10 at Δt = 0.1, but 5e-3, 1e-3 and 4e-4 at Δt = 0.0025, for tol = 1e-10, 1e-12 and 1e-14. With `h_s` (the T16 model, tol 1e-14), the error falls as Δt² down to Δt ≈ 0.02 and rises below that. Shown in issue #3. Whether the compression can be improved is an open question. | `unitempo_base.jl` (`uniTEMPO`, iTEBD compression) | T16; every Δt-convergence test |
+| K19 | *Known behaviour (maintainers), not a bug.* Below some Trotter step, the `uniTEMPO` error stops falling and rises again: at a fixed `tol` the compression gets less accurate as Δt shrinks. The cause is not established; the per-step influence scales as Δt², and finite precision is one candidate. Pure dephasing (T16 bath, η₁ exact, no Trotter error, t ≤ 10): the maximum trace distance is 2e-7, 5e-9 and 2e-10 at Δt = 0.1, but 5e-3, 1e-3 and 4e-4 at Δt = 0.0025, for tol = 1e-10, 1e-12 and 1e-14. With `h_s` (the T16 model, tol 1e-14), the error falls as Δt² down to Δt ≈ 0.02 and rises below that. Shown in issue #3. Whether the compression can be improved is an open question. Already documented in `docs/src/troubleshooting.md:5`: "Fixing the tolerance while decreasing the time-step will yield lower bond dimensions and thus convergence with respect to the bond dimension can be lost." | `unitempo_base.jl` (`uniTEMPO`, iTEBD compression) | T16; every Δt-convergence test |
 
 ### 8.3 Error handling (minor)
 
@@ -510,7 +514,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 
 ### 8.6 Outside this branch's scope (for the docs branch)
 
-- `docs/src` typos: funcion, callabe, dynmaics, forerver, intialize, reserviors, evironments, independet, smalles, and the link text "frourier"; also the claim in K13.
+- `docs/src` typos: funcion, callabe, dynmaics, forerver, intialize, reserviors, evironments, independet, smalles, and the link text "frourier"; also the claim in K13 (B07).
 - `examples/` typos: copuling, psuedomode; the sign question in K6.
 - `docs/src/examples/process_tensors.md:39` writes `t_2 - t_2` where `examples/process_tensors.jl` has `t_2 - t_1`.
 - `docs/src/advanced.md:44` calls `truncate(pt, 1e-8)` unqualified, which fails after `using UniformTEMPO` (K7).
@@ -537,7 +541,7 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 | C5 | `cap_rank` silently caps the bond dimension; `max_rank` throws. Similar names, opposite behaviour. | `uniTEMPO` | Decide on clearer names or docstring wording. | T13 |
 | C6 | Combination functions check time steps differently and only `+` accepts Δt with 2Δt. | `+`, `combine_no_trotter`, `triangular_combine` | As K8 and K18. | T21, T24 |
 | C7 | `process_tensor` declares `h_s::Function`, then throws a string. | `:547, 565` | As K16. | T10 |
-| C8 | `evolve`, `channel` and `two_point_correlations` have public positional-`h_s::Function` methods (dispatch helpers), so a time-dependent `h_s` can be passed positionally or as keyword; only the keyword form is documented. | `:279, 376, 492` | Decide whether to make the helpers internal. | T04, T05, T18 |
+| C8 | `evolve`, `channel` and `two_point_correlations` have public positional-`h_s::Function` methods (dispatch helpers), so a time-dependent `h_s` can be passed positionally or as keyword; only the keyword form is documented. Every other function takes an optional `h_s` as a keyword. Also for T18: the stationary `two_point_correlations` docstring (`:452`) lists `Function` for `h_s`, but the method (`:489`) accepts only a matrix. | `:279, 377, 493` | **Decided (T04):** rename each helper to an unexported function (`evolve_time_dependent`, …) called from the keyword method; the optional `h_s` is then a keyword everywhere (B08). | T04 (`evolve`, done), T05, T18 |
 | C9 | Every `ρ_0` accepts a system density matrix or a full `bond_dim × d²` state; only `evolve` said so. | all functions taking `ρ_0` | One sentence per docstring. | B02 |
 | C10 | Operator forms: two-point functions take plain operators (left-acting) or superoperators; `susceptibility` only plain operators; three- and four-point only superoperators. | correlation functions | D5. | D5 |
 | C11 | Argument order and labels: time-domain functions put times before operators `(ρ_0, n_1, n_2, o_1, o_2)`, Fourier ones after `(ρ_0, o_1, o_2, ω)`; the four-point one interleaves `(ω_12, n_23, ω_34)` and returns rows ω_34, columns ω_12; `n_2` is an interval, `n_23` is named by an operator pair, `process_tensor` takes absolute steps. | correlation functions, `process_tensor` | D5. | D5 |

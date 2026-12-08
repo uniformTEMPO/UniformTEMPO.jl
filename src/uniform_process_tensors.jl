@@ -261,7 +261,7 @@ plot(t_eval, real.([tr(O * ρ_t[i]) for i in eachindex(ρ_t)])) # plot the dynam
 """
 function evolve(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::Int; h_s::Union{Nothing,AbstractMatrix{<:Number},Function}=nothing, return_full::Bool=false)
     if typeof(h_s) <: Function
-        return evolve(pt, ρ_0, n, h_s, return_full=return_full)
+        return evolve_time_dependent(pt, ρ_0, n, h_s; return_full=return_full)
     end
     state = prepare_initial_state(pt, ρ_0)
     q = reshape(include_system_hamiltonian(pt, h_s).q, size(pt.q, 1) * size(pt.q, 2), size(pt.q, 1) * size(pt.q, 2))
@@ -277,7 +277,13 @@ function evolve(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::Int; h_s::U
     return_full && (return state)
     return ρ_t
 end
-function evolve(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::Int, h_s::Function; return_full::Bool=false)
+
+"""
+    evolve_time_dependent(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::Int, h_s::Function; return_full::Bool=false)
+
+Time evolution with a time-dependent system Hamiltonian `h_s(t)`, called by `evolve` when its keyword `h_s` is a function. Each step applies the local channel of the first half step, the process tensor, and the local channel of the second half step.
+"""
+function evolve_time_dependent(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::Int, h_s::Function; return_full::Bool=false)
     @assert typeof(h_s(0)) <: AbstractMatrix{<:Number} "Function h_s must return a matrix."
     @assert size(h_s(0)) == (pt.s_dim, pt.s_dim) "Hamiltonian has invalid shape."
     state = prepare_initial_state(pt, ρ_0)
