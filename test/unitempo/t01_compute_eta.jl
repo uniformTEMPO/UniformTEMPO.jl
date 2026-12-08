@@ -31,16 +31,17 @@ using Test
         η_1 = Φ(Δt)
         η_k = [g^2 * (1 - exp(-z * Δt))^2 * exp(-z * (k - 2) * Δt) / z^2 for k in 2:n+1]
 
-        # atol 1e-7: abstol of the hcubature calls in compute_η, for real and imaginary part separately
+        # atol 1e-7: abstol of the hcubature calls for the square tiles, for real and imaginary part separately;
+        # the diagonal tile is far more accurate (relative check below)
         @test abs(real(η[1] - η_1)) <= 1e-7
         @test abs(imag(η[1] - η_1)) <= 1e-7
         @test maximum(abs.(real.(η[2:end] - η_k))) <= 1e-7
         @test maximum(abs.(imag.(η[2:end] - η_k))) <= 1e-7
 
-        # rtol 1e-8: Cubature's default relative tolerance. The diagonal tile misses it at small Δt
-        # (relative error 3.6e-5 at Δt = 0.1, 2.4e-3 at Δt = 0.01), see B03 and
-        # https://github.com/uniformTEMPO/UniformTEMPO.jl/issues/3
-        @test_broken isapprox(η[1], η_1, rtol=1e-8)
+        # rtol 1e-8: Cubature's default relative tolerance; compute_η integrates the diagonal tile in 1D with
+        # reltol 1e-10 (observed 3e-15, 1.5e-14, 2.7e-13). Before the fix of B03 (issue #3) it was a 2D cubature with
+        # abstol 1e-7, and the relative error was 3.6e-5 at Δt = 0.1 and 2.4e-3 at Δt = 0.01.
+        @test isapprox(η[1], η_1, rtol=1e-8)
 
         # Influence functional along constant paths of the density matrix element ρ[i, j],
         # path index μ = i + (j - 1) * 2, over t = nΔt.

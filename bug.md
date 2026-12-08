@@ -55,19 +55,25 @@ floquet_process_tensor(pt::UniformPTMPO, h_s::Function, T::Real)
 ```
 
 ## B03: Diagonal tile of `compute_η` loses relative accuracy at small Δt (minor)
-Found in T01 (`test(T01): compute_η and exact_gaussian_influence against closed forms`). Status: open, [issue #3](https://github.com/uniformTEMPO/UniformTEMPO.jl/issues/3); tracked by `@test_broken` in T01.
+Found in T01 (`test(T01): compute_η and exact_gaussian_influence against closed forms`). Status: fixed after T13 (`fix(B03): ...`), before T14; [issue #3](https://github.com/uniformTEMPO/UniformTEMPO.jl/issues/3) stays open for review.
 
 **Problem.** At `src/unitempo_base.jl:36–37` the diagonal tile η₁ = ∫₀^Δt dt₁ ∫₀^t₁ dt₂ α(t₁−t₂) is a 2D cubature over the square, with the integrand set to zero below the diagonal and `abstol=1e-7`:
 ```julia
 eta[i] = (hcubature_v(bcf_mod_re, [(i - 1) * delta_t, 0], [(i) * delta_t, delta_t], abstol=1e-7))[1]
 eta[1] += im * (hcubature_v(bcf_mod_im, [0, 0], [delta_t, delta_t], abstol=1e-7))[1]
 ```
-The discontinuity slows convergence, and η₁ ≈ α(0)Δt²/2 shrinks with Δt, so the relative error grows: 3.6e-5 at Δt = 0.1, 2.4e-3 at Δt = 0.01. The pure-dephasing coherence at t = 10 is off by 1.2e-4 at Δt = 0.01, more than at Δt = 0.1 (1.6e-5).
+The discontinuity slows convergence, and η₁ ≈ α(0)Δt²/2 shrinks with Δt, so the relative error grows: 3.6e-5 at Δt = 0.1, 2.4e-3 at Δt = 0.01. The pure-dephasing coherence at t = 10 is off by 1.2e-4 at Δt = 0.01, more than at Δt = 0.1 (1.6e-5). The error also depends on how the BCF is written: η₁(α₁ + α₂) − η₁(α₁) − η₁(α₂) = 6e-8, so two baths on `[σz, σz]` and one bath α₁ + α₂ on σz differ by 1.7e-5 along 400 steps at any `tol` (found while preparing T14).
 
-**Fix.** Proposed in #3, not applied: the same tile as a smooth 1D integral, η₁ = ∫₀^Δt dτ (Δt − τ) α(τ):
+**Fix.** As proposed in #3: the same tile as a smooth 1D integral, η₁ = ∫₀^Δt dτ (Δt − τ) α(τ); the square tiles keep `hcubature_v`:
 ```julia
+function tile_1(τ, v)
+    @. v[1, :] = real((delta_t - τ) * bcf(τ))
+    @. v[2, :] = imag((delta_t - τ) * bcf(τ))
+end
 val, _ = hquadrature_v(2, tile_1, 0, delta_t; reltol=1e-10, error_norm=Cubature.L2)
+eta[1] = val[1] + im * val[2]
 ```
+Relative error of η₁ now 3e-15 to 3e-13 at Δt = 0.1 to 0.01; T01's three `@test_broken` are now `@test`.
 
 ## B04: `Pkg.test()` fails because no test dependencies are declared (minor)
 Found in T01 (`test(T01): compute_η and exact_gaussian_influence against closed forms`). Status: fixed in T01.

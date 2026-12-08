@@ -93,7 +93,7 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
   - It equals 1 for the constant population paths.
   - With s = diag(1, 0), the coherence path gives `exp(−Φ(nΔt))`, which probes the imaginary part of η.
   - With s = σz, a path in `ρ[1,1]` up to t₁ and in `ρ[1,2]` afterwards gives `exp(−4 Re Φ(t−t₁) − 4i Im[Φ(t) − Φ(t₁) − Φ(t−t₁)])`. This checks the population–coherence term and the time ordering.
-- Tolerance: η from the `hcubature` abstol (1e-7 per real and imaginary part); the influence follows from it through the sum over tiles, |Δexponent| ≤ 4·2e-7·n(n+1)/2. The relative accuracy of η₁ (rtol 1e-8) is a `@test_broken` until issue #3 (B03, K11) is resolved.
+- Tolerance: η from the `hcubature` abstol (1e-7 per real and imaginary part); the influence follows from it through the sum over tiles, |Δexponent| ≤ 4·2e-7·n(n+1)/2. The relative accuracy of η₁ (rtol 1e-8) was a `@test_broken` until B03 (issue #3, K11) was fixed on 2026-12-08; it is a `@test` since.
 
 **T02: Constructors from a Hamiltonian or GKSL generator against exact joint evolution** *(Unit)*
 - Covers: `UniformTEMPO.UniformPTMPO_from_hamiltonian`, `UniformTEMPO.UniformPTMPO_from_GKSL` and, through both, `UniformTEMPO.UniformPTMPO_from_channel`.
@@ -479,7 +479,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 | K4 | `combine_no_trotter` is marked as untested. | `uniform_process_tensors.jl:132` | T24 |
 | K5 | `Pkg.test()` fails: `Project.toml` declares no test dependencies. Confirmed; fixed in T01 (B04). | `Project.toml` | T01 (D2) |
 | K6 | `examples/spin_boson_fdt.jl` evaluates the FDT at −ω; the convention derived in T23 suggests +ω. | example | T23 |
-| K11 | `compute_η` uses an absolute `hcubature` tolerance of 1e-7, while η scales with Δt². Confirmed in T01 for the diagonal tile η₁ only (relative error 2.4e-3 at Δt = 0.01); the square tiles are accurate to about 1e-14. Open as issue #3 (B03), tracked by `@test_broken`. | `unitempo_base.jl:36–37` | T01 |
+| K11 | `compute_η` uses an absolute `hcubature` tolerance of 1e-7, while η scales with Δt². Confirmed in T01 for the diagonal tile η₁ only (relative error 2.4e-3 at Δt = 0.01); the square tiles are accurate to about 1e-14. Issue #3 (B03); fixed on 2026-12-08 (η₁ as a 1D integral, reltol 1e-10), the issue stays open for review. | `unitempo_base.jl:36–37` | T01 |
 | K12 | The ODE backend uses the `Tsit5` default tolerances (reltol 1e-3), which may be less accurate than the midpoint rule it replaces. | `ext/UniTEMPOOrdinaryDiffEqExt.jl:15` | T27 |
 | K13 | `docs/src/troubleshooting.md` says the Trotter error is linear without OrdinaryDiffEq; the midpoint rule in `local_channel` should give second order. Confirmed in T04 for the bath-free case (ratio 4.00), which also contradicts `troubleshooting.md:5` ("quadratic"). Logged as B07, open: fixed on the docs branch (8.6). | `docs/src/troubleshooting.md:29` | T04 |
 | K14 | The ITensors extension `@eval`s a constant and an export into `UniformTEMPO` from its `__init__`; check for warnings and precompilation problems. | `ext/UniTEMPOITensorsExt.jl:36–41` | T26 |
@@ -546,6 +546,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 - **Decided (2026-12-07):** sections 8.1 and 8.3 are fixed inside the test that exposes them: the test fails first, the fix is approved, and it goes into that test's commit with its `bug.md` entry. Section 8.2 items are checked in their tests and reported only if confirmed.
 - **Decided (2026-12-07):** K7 (`truncate`) is settled at T07.
 - **Decided (2026-12-07):** K11 is open as issue #3 (B03), which stays open. The fix and the cubature tolerance are discussed with the collaborators before this branch is merged; T01 tracks it with `@test_broken`.
+- **Decided (2026-12-08):** B03 is fixed on this branch, in its own commit before T14, with the fix proposed in #3. T14's identities (one bath α₁ + α₂ against two baths) differed by 1.7e-5 at any `tol` with the old η₁, and agree at the `tol` level with the fix. Issue #3 stays open, with the evidence, for the review of the pull request.
 - **Decided (2026-12-07):** after the cleanup commit, a second scan checks that similar functions take their arguments in a consistent way (order, names, accepted types, defaults), to remove ambiguities. Its results are reported before T01 and recorded here as section 8.8.
 
 ### 8.8 Consistency of similar functions

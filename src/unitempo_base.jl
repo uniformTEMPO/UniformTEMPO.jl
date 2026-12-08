@@ -4,13 +4,14 @@ using LinearAlgebra
 using TensorOperations
 using OMEinsum
 using ProgressMeter
-import Cubature.hcubature_v
+import Cubature
+import Cubature: hcubature_v, hquadrature_v
 import KrylovKit.eigsolve
 
 """
     compute_η(bcf::Function, delta_t::Real, n::Int)
 
-Compute the discretized bath correlation function for the complex function `bcf` with time step `Δt = delta_t`. Returns the `n + 1` values `η[1], …, η[n+1]`: the diagonal (triangle) tile `η[1] = ∫₀^Δt dt₁ ∫₀^t₁ dt₂ bcf(t₁ - t₂)` and the square tiles `η[k] = ∫_{(k-1)Δt}^{kΔt} dt₁ ∫₀^Δt dt₂ bcf(t₁ - t₂)` for `k ≥ 2`.
+Compute the discretized bath correlation function for the complex function `bcf` with time step `Δt = delta_t`. Returns the `n + 1` values `η[1], …, η[n+1]`: the diagonal (triangle) tile `η[1] = ∫₀^Δt dt₁ ∫₀^t₁ dt₂ bcf(t₁ - t₂)` and the square tiles `η[k] = ∫_{(k-1)Δt}^{kΔt} dt₁ ∫₀^Δt dt₂ bcf(t₁ - t₂)` for `k ≥ 2`. The diagonal tile is integrated to a relative tolerance of 1e-10, the square tiles to an absolute tolerance of 1e-7.
 """
 function compute_η(bcf::Function, delta_t::Real, n::Int)
     function bcf_re(t, v)
@@ -21,24 +22,19 @@ function compute_η(bcf::Function, delta_t::Real, n::Int)
         @. v = imag(bcf(t[1, :] - t[2, :]))
     end
 
-    function bcf_mod_re(t, v)
-        @. v = real((t[1, :] - t[2, :]) |> t -> t > 0 ? bcf(t) : 0)
-    end
-
-    function bcf_mod_im(t, v)
-        @. v = imag((t[1, :] - t[2, :]) |> t -> t > 0 ? bcf(t) : 0)
+    # The diagonal tile as a 1D integral with a smooth integrand, η[1] = ∫₀^Δt dτ (Δt - τ) bcf(τ). A 2D cubature over
+    # the square, with the integrand set to zero below the diagonal, converges slowly and loses relative accuracy at small Δt.
+    function tile_1(τ, v)
+        @. v[1, :] = real((delta_t - τ) * bcf(τ))
+        @. v[2, :] = imag((delta_t - τ) * bcf(τ))
     end
 
     eta = zeros(ComplexF64, n + 1)
-    for i in 1:n+1
-        if i == 1
-            # boundary term needs special care
-            eta[i] = (hcubature_v(bcf_mod_re, [(i - 1) * delta_t, 0], [(i) * delta_t, delta_t], abstol=1e-7))[1]
-            eta[1] += im * (hcubature_v(bcf_mod_im, [0, 0], [delta_t, delta_t], abstol=1e-7))[1]
-        else
-            eta[i] = (hcubature_v(bcf_re, [(i - 1) * delta_t, 0], [(i) * delta_t, delta_t], abstol=1e-7))[1]
-            eta[i] += im * (hcubature_v(bcf_im, [(i - 1) * delta_t, 0], [(i) * delta_t, delta_t], abstol=1e-7))[1]
-        end
+    val, _ = hquadrature_v(2, tile_1, 0, delta_t; reltol=1e-10, error_norm=Cubature.L2)
+    eta[1] = val[1] + im * val[2]
+    for i in 2:n+1
+        eta[i] = (hcubature_v(bcf_re, [(i - 1) * delta_t, 0], [(i) * delta_t, delta_t], abstol=1e-7))[1]
+        eta[i] += im * (hcubature_v(bcf_im, [(i - 1) * delta_t, 0], [(i) * delta_t, delta_t], abstol=1e-7))[1]
     end
     return eta
 end
