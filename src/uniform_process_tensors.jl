@@ -832,11 +832,15 @@ end
 """
     floquet_process_tensor(pt::UniformPTMPO, h_s::Function, T::Real)
 
-Construct a Floquet process tensor from a uniform PT-MPO and a periodic system Hamiltonian `h_s`. The period is `T`. 
+Construct a Floquet process tensor from a uniform PT-MPO and a periodic system Hamiltonian `h_s`. The period is `T`.
+
+One time step of the Floquet process tensor `ptf` is one period, starting at `t = 0`: `evolve(ptf, ρ_0, k)` gives the states at `t = kT`, and `steadystate(ptf)` the Floquet steady state at these times. Within the period, `h_s` enters as in `evolve` with a time-dependent `h_s`. If `T` is not a multiple of `pt.delta_t`, `pt` is first rescaled with `pt^y` to the closest commensurate time step `T/m`, with `m = max(1, round(Int, T / pt.delta_t))`.
 """
 function floquet_process_tensor(pt::UniformPTMPO, h_s::Function, T::Real)
+    @assert T > 0 "Period T should be positive."
+    @assert typeof(h_s(0.0)) <: AbstractMatrix{<:Number} "Function h_s must return a matrix."
     @assert size(h_s(0.0)) == (pt.s_dim, pt.s_dim) "System Hamiltonian has inconsistent dimensions."
-    m = round(Int, T / pt.delta_t) # find closest commensurate
+    m = max(1, round(Int, T / pt.delta_t)) # closest commensurate time step T/m, at least one step per period
     if !(T / (pt.delta_t * m) ≈ 1)
         pt = pt^(T / (pt.delta_t * m)) # change process tensor time step to be commensurate
     end

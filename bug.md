@@ -236,3 +236,17 @@ Found in T10 (`test(T10): process_tensor and pt_to_choi`; K16 and C7 of `test_pl
         error("Time-dependent Hamiltonians are not yet implemented for the process_tensor function.")
 ```
 The `throw("…")` calls in `unitempo_base.jl:372, 510` remain for T13 (K16).
+
+## B17: `floquet_process_tensor` accepts a period T ≤ 0 (minor)
+Found in T11 (`test(T11): floquet_process_tensor`). Status: fixed in T11.
+
+**Problem.** At `src/uniform_process_tensors.jl:839` the number of steps per period, `m = round(Int, T / pt.delta_t)`, is zero or negative for T < Δt/2. For T < 0 the loop over the period never runs, and the function silently returns the identity (element type `Bool`) with `delta_t = T`. T = 0 fails inside `pt^NaN` with "Power y should be positive.", and 0 < T < Δt/2 fails inside `pt^Inf` with `InexactError`. The docstring did not say that one step of the result is one period, nor that `pt` is rescaled when `T` is not a multiple of `pt.delta_t` (stated only in `docs/src/examples/floquet_dynamics.md`).
+
+**Fix.** At the top of the function:
+```julia
+    @assert T > 0 "Period T should be positive."
+    @assert typeof(h_s(0.0)) <: AbstractMatrix{<:Number} "Function h_s must return a matrix."
+    @assert size(h_s(0.0)) == (pt.s_dim, pt.s_dim) "System Hamiltonian has inconsistent dimensions."
+    m = max(1, round(Int, T / pt.delta_t)) # closest commensurate time step T/m, at least one step per period
+```
+The "must return a matrix" assertion matches `evolve` and `channel` (B08). The docstring now states the stroboscopic convention (one step is one period, starting at t = 0) and the rescaling to the closest commensurate step.

@@ -136,7 +136,7 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
   - (c) `h_s = t -> h_0` gives the same states and the same `return_full` state as `h_s = h_0`.
   - (c) The assertions fire for an `h_s` that returns a scalar or a wrongly sized matrix; the positional form `evolve(pt, ρ_0, n, h)` is a `MethodError` (C8).
 - Tolerance: Trotter O(Δt²), checked through the ratio; atol 1e-10 in (c), where the two routes differ only by rounding (observed 3.6e-15). No randomness.
-- Done: `test/process_tensors/t04_time_dependent_hamiltonian.jl`. C8 fixed for `evolve` (B08). K13 confirmed and logged as B07 (open, docs branch). A driven qubit coupled to a pseudomode (`h(t) = σz + cos(ωt)σx`, against a fine-step GKSL reference) was probed, ratios 4.004 and 4.011, but not added; whether to add it is open.
+- Done: `test/process_tensors/t04_time_dependent_hamiltonian.jl`. C8 fixed for `evolve` (B08). K13 confirmed and logged as B07 (open, docs branch). A driven qubit coupled to a pseudomode (`h(t) = σz + cos(ωt)σx`, against a fine-step GKSL reference) was probed, ratios 4.004 and 4.011, but not added: T11(d) makes the same second-order check against the exact driven dynamics, and T11(a) ties it to `evolve` with a time-dependent `h_s` (decided at T11). Neither check fixes the order of the two half steps (issue #6).
 
 **T05: `channel` and `choi_channel`** *(Unit)*
 - Covers: `channel`, `choi_channel`, with no, constant and time-dependent `h_s`.
@@ -221,13 +221,17 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 
 **T11: `floquet_process_tensor`** *(Unit)*
 - Covers: `floquet_process_tensor`, and `steadystate` on a Floquet tensor.
-- Setup: pseudomode process tensor; `h(t) = σz + 0.5 cos(ωt) σx`; period T = 2π/ω with T = mΔt, and a second, non-commensurate period.
-- Reference: `evolve(pt, ρ₀, k·m; h_s = h)`, sampled stroboscopically.
+- Setup: pseudomode process tensor with the bath part only (as T09(c): coupling σx, g = 0.5, κ = Ω = 1, Nb = 6); `h(t) = σz + 0.5 cos(ωt) σx` with period T = 2 (ω = π), m = 20 steps of Δt = 0.1 per period; random ρ₀ (seeded); 10 periods.
+- Reference: (a) `evolve(pt, ρ₀, k·m; h_s = h)`, sampled stroboscopically; (b), (e) the pseudomode process tensor built directly at the rescaled step, which does not go through `^`; (d) the exact one-period map of the joint generator 𝓛(t) (from `lindbladian`), a product of midpoint exponentials over N_f = 1280 fine steps, and its fixed point for the Floquet steady state.
 - Checks:
-  - `evolve(ptf, ρ₀, k)` equals the reference for k = 1…10, and `ptf.delta_t == T`.
-  - In the non-commensurate case, the result matches `evolve` with the rescaled `pt^y`.
-  - The Floquet steady state with `return_full` is unchanged after evolving it over one period with `h(t)`.
-- Tolerance: floating point (the same operations in a different order).
+  - (a) `ptf.delta_t == T`; `s_dim`, `bond_dim`, `v_r` and `v_l` unchanged; `evolve(ptf, ρ₀, k)` equals the reference for k = 0…10, and so does the `return_full` state.
+  - (b) A non-commensurate period T′ = 2.03 (m′ = 20 steps of 0.1015, through `pt^1.015`): `ptf′.delta_t == T′`, and the stroboscopic states equal the reference.
+  - (c) The Floquet steady state from Krylov and `ED`: the two agree; it is Hermitian, has trace 1 and is positive semidefinite; the `return_full` state returns to itself after one period of `evolve` with `h`, and ρ(kT) = ρ_ss for k ≤ 3, while the state moves by more than 0.1 within the period.
+  - (d) At Δt = 0.1, 0.05, 0.025, the stroboscopic states and the Floquet steady state converge to the exact ones at second order (two ratios each in [3, 5]). The reference is asserted converged (N_f from 640 to 1280 changes it by less than 1e-5) and its fixed point unique.
+  - (e) T = 0.04 < Δt/2 gives one step per period, equal to the tensor built directly at that step; T ≤ 0 and an `h_s` returning a scalar or a wrongly sized matrix raise assertion errors (B17).
+- Tolerance: atol 1e-10. (a) and (e) differ by rounding only (observed at most 4.3e-14 over seeds 1–20); (b) goes through the Schur-based `q^y` (7.8e-13); (c) Krylov residual tolerance over the gap |1 − λ₂| ≈ 1.5 of the one-period map (2.5e-15). (d) checks the order: errors 5.5e-4, 1.4e-4, 3.4e-5 for the states (seed 11), ratios 3.995–4.028 over seeds 1–20; the reference error (about 1e-6) is below 4% of the smallest error compared. What (d) detects, probed: both half steps on one side of the process tensor give ratio 1.97; swapping the two half steps keeps second order (ratios 4.00, error 4× larger) and is not detected; open for discussion in issue #6.
+- Runtime: about 23 s on its own, of which about 9 s is the compilation of the non-integer matrix power (shared with T06); about 5 s within the full suite.
+- Done: `test/process_tensors/t11_floquet_process_tensor.jl`. B17 (T ≤ 0 accepted, T < Δt/2 failed; docstring) fixed. Settles the T04(b) question: not added. Whether the tests should also fix the order of the half steps is open in issue #6.
 
 **T12: `uniTEMPO` path values and basis handling** *(Unit)*
 - Covers: `uniTEMPO` with a single coupling operator (including the degeneracy filter), and `pt(path)`.
