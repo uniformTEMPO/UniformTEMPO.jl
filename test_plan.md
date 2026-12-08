@@ -206,15 +206,18 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 
 **T10: `process_tensor` and `pt_to_choi`** *(Unit)*
 - Covers: `process_tensor`, both with and without ρ₀, and `pt_to_choi`.
-- Setup: pseudomode process tensor from T02(b), `h_s = 0.5σz`, intervention steps `n = [10, 20]`.
-- Reference: `evolve(...; return_full = true)` up to the intervention, applying the intervention to the system index, then continuing with `evolve`.
+- Setup: pseudomode process tensor from T02(b) (0.2σz + 0.4σy inside `H`), `h_s = 0.5σz` as keyword, random ρ₀ (seeded). Interventions are unitary kicks `A = superoperator(ρ ↦ UρU†)` with U₁ = e^{−0.3iσx}, U₂ = e^{−0.5iσy}, contracted as `A[μ_O, μ_I]`; A₂ is not symmetric, so swapping μ_I and μ_O would show. Contractions are plain loops over the Liouville indices.
+- Reference: `evolve(...; return_full = true)` up to the intervention, applying the intervention to the system index (`x * transpose(A)`), then continuing with `evolve`.
 - Checks:
-  - The identity intervention reproduces `evolve` at step 20.
-  - A unitary kick at step 10 matches the reference. This also fixes the index convention.
-  - The version without ρ₀, contracted with `vec(ρ₀)`, equals the version with ρ₀.
-  - `pt_to_choi` gives a Hermitian, positive semidefinite, trace-1 matrix for both index layouts (even and odd number of indices).
-  - Unordered `n` raises an assertion error and a function `h_s` raises an error.
-- Tolerance: floating point.
+  - (a) `n = [10, 20]`: the identity intervention reproduces `evolve` at step 20.
+  - (b) A kick A₂ at step 10 matches the reference; three interventions, `n = [5, 12, 20]` with A₁ and A₂, so the loop in `process_tensor` runs twice.
+  - (c) The version without ρ₀, contracted with `vec(ρ₀)` on μ⁰, equals the version with ρ₀ entry by entry.
+  - (d) The stationary process tensor `process_tensor(pt, x_ss, [0, 10])` from `steadystate(...; return_full = true)` (a full state as ρ₀, first step 0, as in `examples/process_tensors.jl`) stays at ρ_ss with the identity intervention.
+  - (e) `pt_to_choi` gives a Hermitian, positive semidefinite, trace-1 matrix for both index layouts (with ρ₀: odd; without: even); for one step without ρ₀ it equals `choi_channel(pt, n)[end]` with the two factors swapped (C16).
+  - (f) Unordered `n` and a negative `n[1]` raise assertion errors and a function `h_s` raises an `ErrorException`, in both methods (B16).
+- Tolerance: atol 1e-10, floating-point rounding only (observed at most 1.3e-14 over seeds 1–20), except (d), limited by the Krylov steady state (about 3e-11, T09; observed at most 1.9e-12). The smallest Choi eigenvalue is 1.4e-5, so positivity is not near its boundary.
+- Runtime: about 14 s on its own.
+- Done: `test/process_tensors/t10_process_tensor.jl`. B16 (K16 and C7 for `process_tensor`: `error(…)` instead of `throw("…")`; new `n[1] ≥ 0` assertion) fixed. C16 (Choi factor order) recorded, no change.
 
 **T11: `floquet_process_tensor`** *(Unit)*
 - Covers: `floquet_process_tensor`, and `steadystate` on a Floquet tensor.
@@ -482,7 +485,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 
 | # | Issue | Where | Proposed fix | Reached in |
 |---|---|---|---|---|
-| K16 | Errors are thrown as plain strings (`throw("…")`), so `@test_throws ErrorException` cannot catch them. | `uniform_process_tensors.jl:551, 568`; `unitempo_base.jl:371, 509` | Use `error("…")`. | T10, T13 |
+| K16 | Errors are thrown as plain strings (`throw("…")`), so `@test_throws ErrorException` cannot catch them. Fixed for `process_tensor` in T10 (B16). | `uniform_process_tensors.jl:567, 584` (fixed); `unitempo_base.jl:372, 510` | Use `error("…")`. | T10 (done), T13 |
 | K17 | `new_rank` throws `UndefVarError` for an unknown truncation scheme. | `uniform_process_tensors.jl:915` | Throw `ArgumentError`. | T13 |
 | K18 | Time steps are compared with `==` in `combine_no_trotter` and `triangular_combine`, but with `≈` in `+`. A tensor produced by `pt^y` can fail the `==` check by rounding alone. | `uniform_process_tensors.jl:133, 937` | Use `≈`. | T24 |
 
@@ -552,7 +555,7 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 | C4 | `tol` has three meanings. `uniTEMPO` (default `:rel`) keeps singular values until their cumulative sum reaches 1−tol of the total. `truncate` keeps sᵢ/s₁ > tol. `triangular_combine` keeps s1ᵢs2ⱼ > tol·s1₁s2₁. `:abs` is relative to the largest singular value. No docstring states the criterion. | `new_rank`, `truncate`, `triangular_combine`, `uniTEMPO` | State the criterion in each docstring; decide on the name `:abs`. | T07 (`truncate`, done: B12), T13, T24 |
 | C5 | `cap_rank` silently caps the bond dimension; `max_rank` throws. Similar names, opposite behaviour. | `uniTEMPO` | Decide on clearer names or docstring wording. | T13 |
 | C6 | Combination functions check time steps differently and only `+` accepts Δt with 2Δt. | `+`, `combine_no_trotter`, `triangular_combine` | As K8 and K18. | T21, T24 |
-| C7 | `process_tensor` declares `h_s::Function`, then throws a string. | `:547, 565` | As K16. | T10 |
+| C7 | `process_tensor` declares `h_s::Function`, then throws a string. | `:563, 582` | As K16. | B16 (T10) |
 | C8 | `evolve`, `channel` and `two_point_correlations` have public positional-`h_s::Function` methods (dispatch helpers), so a time-dependent `h_s` can be passed positionally or as keyword; only the keyword form is documented. Every other function takes an optional `h_s` as a keyword. Also for T18: the stationary `two_point_correlations` docstring (`:452`) lists `Function` for `h_s`, but the method (`:489`) accepts only a matrix. | `:279, 377, 493` | **Decided (T04):** rename each helper to an unexported function (`evolve_time_dependent`, …) called from the keyword method; the optional `h_s` is then a keyword everywhere (B08). | T04 (`evolve`, done), T05 (`channel`, done), T18 |
 | C9 | Every `ρ_0` accepts a system density matrix or a full `bond_dim × d²` state; only `evolve` said so. | all functions taking `ρ_0` | One sentence per docstring. | B02 |
 | C10 | Operator forms: two-point functions take plain operators (left-acting) or superoperators; `susceptibility` only plain operators; three- and four-point only superoperators. | correlation functions | D5. | D5 |
@@ -561,6 +564,7 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 | C13 | The stationary forms drop the positional `ρ_0`, so `two_point_correlations_fourier(pt, ρ_0, o_1, ω)` (with `o_2` forgotten) silently runs the stationary method with `o_1 := ρ_0`. | `:628, 654` | D5; for example `ρ_0` as a keyword. | D5 |
 | C14 | The transform convention `∫₀^∞ e^{+iωt}` is not stated; examples evaluate at −ω (K6). | Fourier functions | D5. | D5 |
 | C15 | Small naming mismatches. `compute_η(bcf, delta_t, n)` reverses the order used by `uniTEMPO` and `exact_gaussian_influence`, and returns n+1 values. The same Liouville path is `μ_path` in `pt(μ_path)` and `ν_path` in `exact_gaussian_influence`. `steadystate` has an uppercase keyword `ED`. `spectrum`'s `enforce_physical` is untyped. `UniformPTMPOITensor` stores `(v_l, v_r)`, `UniformPTMPO` stores `(v_r, v_l)`. | various | Decide per item. | T01 (`compute_η`, path names), T08 (`enforce_physical::Bool`, done: B15), T09 (`ED` kept, documented in `docs/src/troubleshooting.md:35`), T26 |
+| C16 | The two Choi functions lay out input and output in opposite order. `choi_channel` returns matrices with the input in the first `kron` factor. `pt_to_choi` returns a tensor `Y[i₀, i₁, …; i₀′, i₁′, …]`, whose column-major reshape into a matrix puts the input in the second factor. Both are correct and documented for what they return. | `choi_channel`, `pt_to_choi` | No change. T10 checks that, for one step without ρ₀, the two agree once the factors are swapped. | T10 (checked) |
 
 ## 9. Decisions
 

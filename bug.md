@@ -222,3 +222,17 @@ Returns the rates `γ = log.(λ) / delta_t` of the eigenvalues `λ` of the trans
 
 When setting `enforce_physical=true`, `γ[1]` is set to zero and every `γ` with positive real part is replaced by its imaginary part. This assumes a unique slowest mode, the steady state; with several undamped modes, as in a closed system, their order in `γ` is arbitrary.
 ```
+
+## B16: `process_tensor` throws a plain string and accepts a negative first step (minor)
+Found in T10 (`test(T10): process_tensor and pt_to_choi`; K16 and C7 of `test_plan.md`). Status: fixed in T10.
+
+**Problem.** Both methods of `process_tensor` (`src/uniform_process_tensors.jl:563, 581`) reject a time-dependent `h_s` with `throw("Time-dependent Hamiltonians are not yet implemented …")`, which throws a `String`, not an exception, so `@test_throws ErrorException` cannot catch it. They also accept `n[1] < 0`: the ordering check passes and `q^n[1]` becomes the inverse matrix power, a non-physical propagator, without warning.
+
+**Fix.** In both methods:
+```julia
+    @assert all(diff(n) .> 0) "Intervention time steps n must be ordered."
+    @assert n[1] >= 0 "Intervention time steps n must be non-negative."
+    ...
+        error("Time-dependent Hamiltonians are not yet implemented for the process_tensor function.")
+```
+The `throw("…")` calls in `unitempo_base.jl:372, 510` remain for T13 (K16).

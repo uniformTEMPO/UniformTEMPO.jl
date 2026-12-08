@@ -31,4 +31,5 @@ end
     include("process_tensors/t07_truncate.jl")
     include("process_tensors/t08_spectrum.jl")
     include("process_tensors/t09_steadystate.jl")
+    include("process_tensors/t10_process_tensor.jl")
 end

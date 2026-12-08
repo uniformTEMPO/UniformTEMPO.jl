@@ -562,9 +562,10 @@ where `N=length(n)` and ``μ^i_{I/O}=1...d^2``. The trivial output index for the
 """
 function process_tensor(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::AbstractVector{<:Int}; h_s::Union{Nothing,AbstractMatrix{<:Number},Function}=nothing)
     @assert all(diff(n) .> 0) "Intervention time steps n must be ordered."
+    @assert n[1] >= 0 "Intervention time steps n must be non-negative."
     state = prepare_initial_state(pt, ρ_0)
     if typeof(h_s) <: Function
-        throw("Time-dependent Hamiltonians are not yet implemented for the process_tensor function.")
+        error("Time-dependent Hamiltonians are not yet implemented for the process_tensor function.")
     end
     q = reshape(include_system_hamiltonian(pt, h_s).q, size(pt.q, 1) * size(pt.q, 2), :)
     pt_ = reshape(q^n[1] * state[:], size(state))
@@ -580,8 +581,9 @@ function process_tensor(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n::Abs
 end
 function process_tensor(pt::UniformPTMPO, n::AbstractVector{<:Int}; h_s::Union{Nothing,AbstractMatrix{<:Number},Function}=nothing)
     @assert all(diff(n) .> 0) "Intervention time steps n must be ordered."
+    @assert n[1] >= 0 "Intervention time steps n must be non-negative."
     if typeof(h_s) <: Function
-        throw("Time-dependent Hamiltonians are not yet implemented for the process_tensor function.")
+        error("Time-dependent Hamiltonians are not yet implemented for the process_tensor function.")
     end
 
     q = reshape(include_system_hamiltonian(pt, h_s).q, size(pt.q, 1) * size(pt.q, 2), :)
