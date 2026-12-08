@@ -29,4 +29,5 @@ end
     include("process_tensors/t05_channel.jl")
     include("process_tensors/t06_algebra.jl")
     include("process_tensors/t07_truncate.jl")
+    include("process_tensors/t08_spectrum.jl")
 end

@@ -210,3 +210,15 @@ Found in T07 (`test(T07): truncate`). Status: open, for discussion in issue #5; 
 **Problem.** `left_orthogonalize` (`src/uniform_MPS.jl:30`) stops when `r'r ∝ I`. For a process tensor with `q` in both diagonal blocks and zero boundary entries on the copy, this is never met: with the system Hamiltonian inside the GKSL Hamiltonian (N_b = 3 or 6, either `pre_svd`), or with the bath part only and `pre_svd = false`, the iteration runs to its limit of 1e4 steps (about 60 s at bond dimension 72) and warns `left decomposition has not converged 0.1115`. The result is still correct: the copy is removed, and the dynamics agree to 2e-12. A likely cause, not checked further, is that only the first block carries the boundary component, so the blocks grow at different rates.
 
 **Test.** T07 builds the redundant tensor from the bath part only, with N_b = 3 and the default `pre_svd = true`, where the iteration converges.
+
+## B15: The `spectrum` docstring gives a wrong formula and omits the sorting and `enforce_physical` rules (minor)
+Found in T08 (`test(T08): spectrum`; also C15 of `test_plan.md` §8.8). Status: fixed in T08.
+
+**Problem.** The docstring of `spectrum` (`src/uniform_process_tensors.jl:602`) stated `q(t)=R*exp.(diagm(γ)*t)*inv(R)`; the broadcast `exp.` exponentiates every entry, turning the off-diagonal zeros into ones. It did not say that `γ` is sorted by `abs(real(γ))`, that the principal logarithm folds frequencies into (−π/Δt, π/Δt], or that `enforce_physical` also clips positive real parts and assumes a unique slowest mode (in a closed system the order of the undamped modes is arbitrary, so it can zero a genuine frequency). The keyword was untyped, `enforce_physical=false`, while the docstring said `::Bool`.
+
+**Fix.** The keyword is `enforce_physical::Bool=false` (a non-`Bool` value already failed in the `if`), and the docstring now reads:
+```
+Returns the rates `γ = log.(λ) / delta_t` of the eigenvalues `λ` of the transfer matrix (principal logarithm, so frequencies are folded into (−π/delta_t, π/delta_t]), sorted by `abs(real(γ))`, and the eigenvector matrix `R`, such that `q(t) = R * Diagonal(exp.(γ * t)) * inv(R)`, where `q(t)` is the propagator for time `t`.
+
+When setting `enforce_physical=true`, `γ[1]` is set to zero and every `γ` with positive real part is replaced by its imaginary part. This assumes a unique slowest mode, the steady state; with several undamped modes, as in a closed system, their order in `γ` is arbitrary.
+```

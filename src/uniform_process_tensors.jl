@@ -601,13 +601,13 @@ end
 """
     spectrum(pt::UniformPTMPO; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing, enforce_physical::Bool=false)
 
-Compute the spectrum of the process tensor transfer matrix for Hamiltonian `h_s` using full diagonalization. 
+Compute the spectrum of the process tensor transfer matrix for Hamiltonian `h_s` using full diagonalization.
 
-When setting `enforce_physical=true` the dominant decay rate is truncated to zero explicitly.
+Returns the rates `γ = log.(λ) / delta_t` of the eigenvalues `λ` of the transfer matrix (principal logarithm, so frequencies are folded into (−π/delta_t, π/delta_t]), sorted by `abs(real(γ))`, and the eigenvector matrix `R`, such that `q(t) = R * Diagonal(exp.(γ * t)) * inv(R)`, where `q(t)` is the propagator for time `t`.
 
-Returns the spectrum `γ` and the basis change matrix `R` such that `q(t)=R*exp.(diagm(γ)*t)*inv(R)`, where `q(t)` is the propagator for time `t`.
+When setting `enforce_physical=true`, `γ[1]` is set to zero and every `γ` with positive real part is replaced by its imaginary part. This assumes a unique slowest mode, the steady state; with several undamped modes, as in a closed system, their order in `γ` is arbitrary.
 """
-function spectrum(pt::UniformPTMPO; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing, enforce_physical=false)
+function spectrum(pt::UniformPTMPO; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing, enforce_physical::Bool=false)
     q = include_system_hamiltonian(pt, h_s).q
 
     λ, R = eigen(reshape(q, size(q, 1) * size(q, 2), size(q, 1) * size(q, 2)))

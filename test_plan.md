@@ -181,14 +181,16 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 
 **T08: `spectrum`** *(Unit)*
 - Covers: `spectrum`, including `enforce_physical`.
-- Setup: (a) trivial process tensor with random `h_s`, where |ΔE|·Δt < π; (b) pseudomode process tensor from T02(b) with `h_s = nothing`.
-- Reference: (a) `γ = −i(E_i − E_j)` for all pairs; (b) the eigenvalues of `𝓛`. The tensor in (b) is `exp(𝓛Δt)` up to a permutation of the basis.
+- Setup: Δt = 0.1. (a) Trivial process tensor (d = 3) with a random Hermitian `h_s` (seeded); the test asserts max|ΔE|·Δt < π (at most 0.38 over seeds 1–20). (b) Pseudomode process tensor from T02(b) (Nb = 6, 0.2σz + 0.4σy inside the GKSL Hamiltonian), `h_s = nothing`; the test asserts max|Im λ|·Δt < π (0.64). (c) `enforce_physical` on (b) and on a tensor with `q` scaled by 1.1 (6 of 144 modes grow).
+- Reference: (a) `γ = −i(E_i − E_j)` for all pairs; (b) the eigenvalues of 𝓛 from `lindbladian`. The tensor in (b) is `exp(𝓛Δt)` up to a permutation of the basis.
 - Checks:
-  - (a) and (b) match their references; compare as sorted sets, since sorting by |Re γ| leaves ties.
-  - `γ[1] ≈ 0` and `Re γ ≤ 0`.
-  - `R · Diagonal(exp.(γΔt)) · R⁻¹ ≈ q`, as the docstring states.
-  - `enforce_physical` sets `γ[1] = 0` exactly.
-- Tolerance: floating point, plus the conditioning of `R`.
+  - (a) and (b) match their references as multisets, by nearest match in both directions (sorting could swap the members of a conjugate pair through rounding).
+  - (a) `|Re γ| ≈ 0`; (b) `γ[1] ≈ 0` and `Re γ ≤ 0`. In (a) the order among undamped modes is arbitrary, so `γ[1] ≈ 0` is checked in (b) only.
+  - `R · Diagonal(exp.(γt)) · R⁻¹` equals `q` at t = Δt in (a), and `q` and `q¹⁰` at t = Δt and 10Δt in (b).
+  - (c) `γ[1] == 0` exactly; every other `γ` with positive real part keeps only its imaginary part, the rest are unchanged; `R` is unchanged.
+- Tolerance: (a) atol 1e-12, eigenvalues of a unitary (normal) matrix (observed at most 2.7e-14 over seeds 1–20); (b) atol 1e-10, eigenvalues of the non-normal 144 × 144 `q` with cond(R) ≈ 3e3 (observed 4.7e-13; reconstruction 3.9e-12).
+- Runtime: about 10 s on its own.
+- Done: `test/process_tensors/t08_spectrum.jl`. B15 (docstring formula, sorting, principal logarithm, `enforce_physical`; C15 `enforce_physical::Bool`) fixed.
 
 **T09: `steadystate`** *(Unit)*
 - Covers: `steadystate` with the default Krylov solver and with `ED = true`, plus `return_full`.
@@ -556,7 +558,7 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 | C12 | Incomplete stationary/transient pairs: `susceptibility` only stationary, `two_point_correlations_fourier_schur` only transient; no time-domain three- or four-point function. | correlation functions | D5. | D5 |
 | C13 | The stationary forms drop the positional `ρ_0`, so `two_point_correlations_fourier(pt, ρ_0, o_1, ω)` (with `o_2` forgotten) silently runs the stationary method with `o_1 := ρ_0`. | `:628, 654` | D5; for example `ρ_0` as a keyword. | D5 |
 | C14 | The transform convention `∫₀^∞ e^{+iωt}` is not stated; examples evaluate at −ω (K6). | Fourier functions | D5. | D5 |
-| C15 | Small naming mismatches. `compute_η(bcf, delta_t, n)` reverses the order used by `uniTEMPO` and `exact_gaussian_influence`, and returns n+1 values. The same Liouville path is `μ_path` in `pt(μ_path)` and `ν_path` in `exact_gaussian_influence`. `steadystate` has an uppercase keyword `ED`. `spectrum`'s `enforce_physical` is untyped. `UniformPTMPOITensor` stores `(v_l, v_r)`, `UniformPTMPO` stores `(v_r, v_l)`. | various | Decide per item. | T01 (`compute_η`, path names), T08, T09, T26 |
+| C15 | Small naming mismatches. `compute_η(bcf, delta_t, n)` reverses the order used by `uniTEMPO` and `exact_gaussian_influence`, and returns n+1 values. The same Liouville path is `μ_path` in `pt(μ_path)` and `ν_path` in `exact_gaussian_influence`. `steadystate` has an uppercase keyword `ED`. `spectrum`'s `enforce_physical` is untyped. `UniformPTMPOITensor` stores `(v_l, v_r)`, `UniformPTMPO` stores `(v_r, v_l)`. | various | Decide per item. | T01 (`compute_η`, path names), T08 (`enforce_physical::Bool`, done: B15), T09, T26 |
 
 ## 9. Decisions
 
