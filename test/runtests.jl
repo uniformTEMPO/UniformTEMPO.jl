@@ -22,6 +22,7 @@ end
     include("unitempo/t01_compute_eta.jl")
     include("unitempo/t12_unitempo_paths.jl")
     include("unitempo/t13_unitempo_options.jl")
+    include("unitempo/t14_unitempo_commuting.jl")
 end
 
 @testset "process_tensors" begin

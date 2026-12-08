@@ -264,14 +264,18 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Done: `test/unitempo/t13_unitempo_options.jl`. B19 (K9) open in issue #8; B20 (K10), B21 (K16, K17) and B22 (C4, C5, `svd_filtering_tol` below `tol`) fixed.
 
 **T14: `uniTEMPO` with commuting coupling operators** *(Unit)*
-- Covers: the multi-operator `uniTEMPO` on its commuting branch.
-- Setup:
+- Covers: the multi-operator `uniTEMPO` on its commuting branch, and its check of the input sizes.
+- Setup: α₁(τ) = 0.25 e^{−|τ|−iτ} (T01), α₂(τ) = 0.09 e^{−2|τ|+0.5iτ}, Δt = 0.1, 20 random paths of 400 steps per case.
   - (a) `[σz, σz]` with BCF matrix `diag(α₁, α₂)`.
-  - (b) `[σz, σz]` with `[α α; α α]`.
-  - (c) The number of operators does not match the BCF size.
-- Reference: the influence functional of a single `σz` with BCF `α₁ + α₂` for (a), and `4α` for (b). These are exact identities.
-- Checks: path values agree in (a) and (b); (c) raises an assertion error.
-- Tolerance: the SVD `tol`.
+  - (b) `[σz, σz]` with `α₁·[1 1; 1 1]`.
+  - (c) Two qubits, `[σz⊗1, 1⊗σz]` with `diag(α₁, α₂)`: independent baths.
+  - (d) Two qubits, `[σz⊗1, 1⊗σz]` with `α₁·[1 c; c 1]`, c = 0.6: correlated baths.
+  - (e) The number of operators does not match the BCF size, as a function (with and without `auto_nc`) and as precomputed η; operators of different sizes.
+- Reference: `exact_gaussian_influence` (T01) through exact identities: (a) σz with α₁ + α₂; (b) σz with 4α₁; (c) the product of the influences of σz⊗1 with α₁ and 1⊗σz with α₂; (d) the product of the influences of σz⊗1 + c·1⊗σz and √(1 − c²)·1⊗σz, both with α₁ (the decomposition [1 c; c 1] = v vᵀ + w wᵀ).
+- Checks: path values agree for tol = 1e-7, 1e-9, 1e-11 ((d) without 1e-11: bond dimension 267, about 25 s), and the error falls as tol falls; (e) raises the size assertion before `find_nc` (B23).
+- Tolerance: 1000·tol per path, as in T12.
+- Note (2026-12-08): with the old η₁ (B03), (a) and (b) stopped at 1.7e-5 and 5e-6 for every tol, because the cubature error of η₁ depended on how the BCF is split. B03 was fixed before T14.
+- Not covered: asymmetric cross-correlations (α₁₂ ≠ α₂₁); every BCF matrix here is symmetric, so a transposed matrix would go unnoticed. T22 covers them on the non-commuting branch.
 
 ### P1: Exported functions, physics benchmarks
 

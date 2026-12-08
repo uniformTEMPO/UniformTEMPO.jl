@@ -307,3 +307,18 @@ Found in T13 (`test(T13): uniTEMPO input forms and options`; C4 and C5). Status:
 **Problem.** The docstrings of `uniTEMPO` and `new_rank` did not say what `tol` cuts: with `:rel` the singular values kept sum to 1 − tol of the total; with `:abs` those with sᵢ/s₁ > tol are kept, a relative cut despite the name. They did not say that `cap_rank` silently overrides `tol` while `max_rank` throws. Nothing said that `svd_filtering_tol` must be well below `tol`: at tol = 1e-9, `svd_filtering_tol` = 1e-9 or 1e-8 raises the bond dimension from 18 to 68 or 657, and the path error from 4e-9 to 2e-7 or 1e-6.
 
 **Fix.** The docstrings now state both criteria, that `tol` is not the error of the result, how `cap_rank` and `max_rank` differ, and that `svd_filtering_tol` should be well below `tol` (for example `tol / 10`). The name `:abs` is kept, since `examples/` use it.
+
+## B23: A bath correlation matrix of the wrong size fails inside `find_nc` with a `DimensionMismatch` (minor)
+Found in T14 (`test(T14): uniTEMPO with commuting coupling operators`). Status: fixed in T14.
+
+**Problem.** In the list form of `uniTEMPO`, the size check came after the memory-cutoff search (`src/unitempo_base.jl:458`), and it compared only `size(η, 2)` with the number of operators:
+```julia
+    @assert length(s_ops) == size(η, 2) "Number of coupling operators and size of bath correlation functions must match."
+```
+With the default `auto_nc = true`, two operators with a 1 × 1 or 3 × 3 correlation matrix, or a precomputed η of size n × 1 × 1, failed first in `find_nc` with "DimensionMismatch: second dimension of A, 1, does not match length of x, 2". The intended message was reached only with `auto_nc = false`.
+
+**Fix.** The check runs right after the loop over the operators, on both dimensions and for both forms of `bcf`; the old assertion is removed:
+```julia
+    bcf_size = typeof(bcf) <: Array ? (size(bcf, 2), size(bcf, 3)) : size(bcf(0))
+    @assert bcf_size == (length(s_ops), length(s_ops)) "Number of coupling operators and size of bath correlation functions must match."
+```

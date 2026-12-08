@@ -416,6 +416,10 @@ function uniTEMPO(s_ops::AbstractVector, delta_t::Real, bcf::Union{Function,Arra
         push!(basis, u_super)
     end
 
+    # checked before find_nc, which would otherwise fail first with a DimensionMismatch
+    bcf_size = typeof(bcf) <: Array ? (size(bcf, 2), size(bcf, 3)) : size(bcf(0))
+    @assert bcf_size == (length(s_ops), length(s_ops)) "Number of coupling operators and size of bath correlation functions must match."
+
     s_diff_red_dim = prod(length.(s_diff_red))
     s_dims = [length(s) for s in s_vals]
 
@@ -451,7 +455,6 @@ function uniTEMPO(s_ops::AbstractVector, delta_t::Real, bcf::Union{Function,Arra
         end
     end
 
-    @assert length(s_ops) == size(η, 2) "Number of coupling operators and size of bath correlation functions must match."
     m = size(η, 2)
 
     s_vals_l = [(s*ones(ftype, length(s))')[:] for s in s_vals]
