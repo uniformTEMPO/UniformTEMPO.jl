@@ -250,23 +250,18 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Done: `test/unitempo/t12_unitempo_paths.jl`. K15 confirmed and logged as B18: the exact check `s' == s` is kept (decided at T12), and the messages and the `uniTEMPO` docstring now point to `Hermitian(s)`; whether the check should be approximate is open in issue #7.
 
 **T13: `uniTEMPO` input forms and options** *(Unit)*
-- Covers: the keyword options of `uniTEMPO` and its input checks.
-- Setup: the T12(a) model.
-- Reference: the default `uniTEMPO(σz, Δt, bcf, tol)`.
-- Checks: path values agree for
-  - the BCF passed as a precomputed η vector (`compute_η(bcf, Δt, N)`);
-  - the single-operator list form `[σz]` with a 1×1 matrix BCF;
-  - `low_rank_svd = true` with `truncation = :abs`;
-  - `svd_filtering_tol`;
-  - `auto_nc = false` with a sufficient `n_c`;
-  - `ftype = Float32` (looser tolerance).
-
-  Errors and warnings:
-  - `max_rank` throws.
-  - A non-Hermitian `s` raises an assertion error.
-  - `n_c` too small for a slowly decaying BCF raises the `find_nc` error.
-  - `auto_nc = false` with a small `n_c` emits the warning.
-- Tolerance: the SVD `tol`; Float32 at about 1e-4.
+- Covers: the input forms, keyword options, input checks and warnings of `uniTEMPO`.
+- Setup: the T12(a) model (σz, exponential BCF of T01, Δt = 0.1, tol = 1e-9, n_c = 256, bond dimension 18); 20 random paths of 400 steps (seeded).
+- Reference: the default `uniTEMPO(σz, Δt, bcf, tol)` for (a); `exact_gaussian_influence` (T01) for (b), (c).
+- Checks:
+  - (a) The same process tensor, path by path, for: the BCF as a precomputed η vector (`compute_η(bcf, Δt, 1000)`); the list form `[σz]` with a 1×1 matrix BCF; `auto_nc = false` with `n_c = 512`, twice the automatic cutoff; `ftype = Float64`.
+  - (b) `low_rank_svd = true` with `truncation = :abs` at tol ∈ {1e-7, 1e-9, 1e-11}: within 1000·tol of the reference, and the error falls as tol falls. `svd_filtering_tol` ∈ {1e-10, 1e-12} (below tol): within 1000·tol, and the distance to the default tensor falls with the filtering tolerance.
+  - (c) `cap_rank = 10` caps the bond dimension without an error and loses accuracy; `max_rank = 5` throws an `ErrorException` in both forms (B21).
+  - (d) A non-Hermitian `s` raises an assertion error; `truncation = :foo` an `ArgumentError` (B21); `n_c = 8` with the automatic search the `find_nc` error; `auto_nc = false` with `n_c = 8` the "memory cutoff may be too small" warning; `s` = 0, 1 and 2·1 give the trivial process tensor with every path value 1 (B20).
+- Tolerance: (a) atol 1e-12, the same operations (observed exactly 0). (b) 1000·tol, as in T12: observed at most 77·tol for `:abs` with low-rank SVD and 13·tol with SVD filtering over seeds 1–20; distances to the default 6.5e-10 to 1.9e-9 and 5e-12 to 9e-12. (c) observed: bond dimension 10, errors 1.5e-6 to 4.6e-6 against 4e-9 to 1.1e-8 for the default.
+- Runtime: about 31 s on its own, mostly compilation (`uniTEMPO`, the list form, the low-rank SVD, the SVD filtering); about 6 s within the full suite.
+- Not tested: `ftype` other than `Float64`, which cannot finish (K9, B19, open in issue #8; the plan's Float32 check at about 1e-4 is dropped until the issue is settled). Probed with a scratch fix: Float32 path values agree to about 6e-4 over 400 steps.
+- Done: `test/unitempo/t13_unitempo_options.jl`. B19 (K9) open in issue #8; B20 (K10), B21 (K16, K17) and B22 (C4, C5, `svd_filtering_tol` below `tol`) fixed.
 
 **T14: `uniTEMPO` with commuting coupling operators** *(Unit)*
 - Covers: the multi-operator `uniTEMPO` on its commuting branch.
@@ -473,8 +468,8 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 | K1 | *Confirmed.* `four_point_correlations_fourier` asserts `size(h_s)`, but `h_s` defaults to `nothing`. Calls without `h_s` fail with `MethodError`, including `three_point_…`, which delegates to it. | `uniform_process_tensors.jl:774` | Check the shape only when `h_s` is given. | T20 |
 | K7 | *Confirmed.* The exported `truncate` clashes with `Base.truncate`: after `using UniformTEMPO`, `truncate` is an `UndefVarError` in user code, and `Base.truncate` is hidden as well. | `UniformTEMPO.jl:21` | Add a method to `Base.truncate` (works unqualified; `UniformTEMPO.truncate` keeps working), or stop exporting it. **Decided (T07):** no longer exported (B12). | T07 (done) |
 | K8 | *Confirmed.* `+` with time steps Δt and 2Δt returns `delta_t = Δt`, while the combined propagator spans 2Δt (probe: 0.1 + 0.2 gives 0.1). `include_system_hamiltonian` and `evolve` then use the wrong step. | `uniform_process_tensors.jl:122` | Return `b.delta_t` in the 2Δt branch. | T21 |
-| K9 | *Confirmed.* `uniTEMPO(...; ftype = Float32)` cannot finish: `get_boundaries_uniTEMPO` dispatches to `EigsolveGeneric()`, which has no method. | `unitempo_base.jl:177`, `UniformTEMPO.jl:18` | Add the missing method, using KrylovKit, which works for any number type. | T13 |
-| K10 | *Confirmed.* `degeneracy_filter` throws `InexactError` when all values are zero, so `uniTEMPO` crashes for a coupling operator proportional to the identity, or zero. | `unitempo_base.jl:151` | Handle the all-zero input explicitly. | T13 |
+| K9 | *Confirmed.* `uniTEMPO(...; ftype = Float32)` cannot finish: `get_boundaries_uniTEMPO` dispatches to `EigsolveGeneric()`, which has no method. | `unitempo_base.jl:177`, `UniformTEMPO.jl:18` | Add the missing method, using KrylovKit, which works for any number type. | T13 (open: B19, issue #8) |
+| K10 | *Confirmed.* `degeneracy_filter` throws `InexactError` when all values are zero, so `uniTEMPO` crashes for a coupling operator proportional to the identity, or zero. | `unitempo_base.jl:151` | Handle the all-zero input explicitly. | T13 (done: B20) |
 
 ### 8.2 Suspected; to probe in the listed test
 
@@ -495,8 +490,8 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 
 | # | Issue | Where | Proposed fix | Reached in |
 |---|---|---|---|---|
-| K16 | Errors are thrown as plain strings (`throw("…")`), so `@test_throws ErrorException` cannot catch them. Fixed for `process_tensor` in T10 (B16). | `uniform_process_tensors.jl:567, 584` (fixed); `unitempo_base.jl:372, 510` | Use `error("…")`. | T10 (done), T13 |
-| K17 | `new_rank` throws `UndefVarError` for an unknown truncation scheme. | `uniform_process_tensors.jl:915` | Throw `ArgumentError`. | T13 |
+| K16 | Errors are thrown as plain strings (`throw("…")`), so `@test_throws ErrorException` cannot catch them. Fixed for `process_tensor` in T10 (B16). | `uniform_process_tensors.jl:567, 584` (fixed); `unitempo_base.jl:372, 510` | Use `error("…")`. | T10 (done), T13 (done: B21) |
+| K17 | `new_rank` throws `UndefVarError` for an unknown truncation scheme. | `uniform_process_tensors.jl:915` | Throw `ArgumentError`. | T13 (done: B21) |
 | K18 | Time steps are compared with `==` in `combine_no_trotter` and `triangular_combine`, but with `≈` in `+`. A tensor produced by `pt^y` can fail the `==` check by rounding alone. | `uniform_process_tensors.jl:133, 937` | Use `≈`. | T24 |
 
 ### 8.4 Docstrings that disagree with the code (K3)
@@ -562,8 +557,8 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 | C1 | `ρ_0` is the bath state in the `UniformPTMPO_from_*` constructors but the system state everywhere else; the `kron(system, bath)` ordering was not documented. | `uniform_process_tensors.jl:178–216` | Rename to `ρ_b`; state the ordering. | B02 |
 | C2 | `delta_t` is the first argument of `UniformPTMPO_from_*` but the second of `UniformPTMPO` and `uniTEMPO`; `UniformPTMPO_from_GKSL(delta_t, H, L_ops, ρ_b)` is not `from_hamiltonian(delta_t, H, ρ_b)` plus a trailing argument. | constructors | **Kept** (decided at T02). The order is documented in the docstrings (B02); reordering would break `examples/spin_boson.jl`, `examples/jaynes_cummings.jl` and the existing assertion in `test_uniform_process_tensors.jl:30`. | T02 (done) |
 | C3 | `floquet_process_tensor(pt, h_s, Δt)`: `Δt` is the period, elsewhere the time step. | `:815` | Rename to `T`. | B02 |
-| C4 | `tol` has three meanings. `uniTEMPO` (default `:rel`) keeps singular values until their cumulative sum reaches 1−tol of the total. `truncate` keeps sᵢ/s₁ > tol. `triangular_combine` keeps s1ᵢs2ⱼ > tol·s1₁s2₁. `:abs` is relative to the largest singular value. No docstring states the criterion. | `new_rank`, `truncate`, `triangular_combine`, `uniTEMPO` | State the criterion in each docstring; decide on the name `:abs`. | T07 (`truncate`, done: B12), T13, T24 |
-| C5 | `cap_rank` silently caps the bond dimension; `max_rank` throws. Similar names, opposite behaviour. | `uniTEMPO` | Decide on clearer names or docstring wording. | T13 |
+| C4 | `tol` has three meanings. `uniTEMPO` (default `:rel`) keeps singular values until their cumulative sum reaches 1−tol of the total. `truncate` keeps sᵢ/s₁ > tol. `triangular_combine` keeps s1ᵢs2ⱼ > tol·s1₁s2₁. `:abs` is relative to the largest singular value. No docstring states the criterion. | `new_rank`, `truncate`, `triangular_combine`, `uniTEMPO` | State the criterion in each docstring; decide on the name `:abs`. | T07 (`truncate`, done: B12), T13 (`uniTEMPO`, `new_rank`, done: B22; name `:abs` kept), T24 |
+| C5 | `cap_rank` silently caps the bond dimension; `max_rank` throws. Similar names, opposite behaviour. | `uniTEMPO` | Decide on clearer names or docstring wording. | T13 (done: B22, docstring wording; names kept) |
 | C6 | Combination functions check time steps differently and only `+` accepts Δt with 2Δt. | `+`, `combine_no_trotter`, `triangular_combine` | As K8 and K18. | T21, T24 |
 | C7 | `process_tensor` declares `h_s::Function`, then throws a string. | `:563, 582` | As K16. | B16 (T10) |
 | C8 | `evolve`, `channel` and `two_point_correlations` have public positional-`h_s::Function` methods (dispatch helpers), so a time-dependent `h_s` can be passed positionally or as keyword; only the keyword form is documented. Every other function takes an optional `h_s` as a keyword. Also for T18: the stationary `two_point_correlations` docstring (`:452`) lists `Function` for `h_s`, but the method (`:489`) accepts only a matrix. | `:279, 377, 493` | **Decided (T04):** rename each helper to an unexported function (`evolve_time_dependent`, …) called from the keyword method; the optional `h_s` is then a keyword everywhere (B08). | T04 (`evolve`, done), T05 (`channel`, done), T18 |

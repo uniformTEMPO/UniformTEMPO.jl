@@ -148,7 +148,8 @@ end
 return degeneracy filter and unique values of the vector `s_vals`. transpose(uniquevals)*filter should give back the original `s_vals` vector. uniquevals is sorted by absolute value in descending order.
 """
 function degeneracy_filter(s_vals::AbstractVector{<:Number})
-    digits = max(0, trunc(Int, -log10(eps(eltype(s_vals)) * maximum(abs, s_vals))) - 3)
+    scale = maximum(abs, s_vals)
+    digits = scale == 0 ? 0 : max(0, trunc(Int, -log10(eps(eltype(s_vals)) * scale)) - 3) # all values zero: nothing to round
     s_vals_rounded = round.(s_vals, digits=digits) # round above numerical accuracy
     s_vals_rounded = replace(s_vals_rounded, -0.0 => 0.0)
     uniquevals = unique(s_vals_rounded)
@@ -282,16 +283,16 @@ Compute the process tensor for a Gaussian bath using the uniTEMPO algorithm. Ret
 - `s` is the coupling operator or a list of coupling operators. Each must be exactly hermitian, `s' == s`. An operator that is hermitian only up to rounding, such as `U * s * U'`, can be passed as `Hermitian(s)`.
 - `delta_t` is the Trotter time step.
 - `bcf` is the bath correlation function, a function of time; for a list of `m` coupling operators it returns an `m × m` matrix. It can also be passed as precomputed discretized values η: a vector `compute_η(bcf, delta_t, n)` for a single coupling operator, or an `n × m × m` array for a list. For non-commuting coupling operators the time step is halved internally, so the array must be computed with `delta_t / 2`.
-- `tol` is the SVD compression tolerance, determining the accuracy of the compression.
+- `tol` is the SVD compression tolerance, determining the accuracy of the compression. With `truncation = :rel` each SVD keeps the largest singular values until their sum reaches `1 - tol` of the total; with `:abs` it keeps those with `s_i / s_1 > tol`. `tol` is a cutoff on the singular values, not the error of the result; check convergence by lowering `tol`.
 
 # Keyword Arguments
 - `auto_nc` if set to true, a memory cutoff is determined automatically based on the decay of the bath correlation function and the provided tolerance (recommended). Otherwise, the user can specify `n_c` directly.
 - `n_c` is the maximum memory cutoff. Note that auto_nc will not search beyond this value.
-- `truncation` specifies the truncation scheme for singular value truncation. It can be `:rel` for relative, `:abs` for absolute, see function `new_rank`.
-- `cap_rank` fixes the maximum bond dimension allowed during the SVD compression. Usually it is not recommended to use this option.
-- `max_rank` is a hard limit on the bond dimension. The algorithm will throw an error if this limit is reached. 
+- `truncation` specifies the truncation scheme for singular value truncation, `:rel` (default) or `:abs`, see `tol` and the function `new_rank`. Both are relative: `:abs` compares each singular value with the largest one.
+- `cap_rank` caps the bond dimension during the SVD compression without warning: singular values beyond `cap_rank` are discarded even if `tol` would keep them, so the accuracy set by `tol` is then not reached. Usually it is not recommended to use this option.
+- `max_rank` is a hard limit on the bond dimension. Unlike `cap_rank`, the algorithm throws an error if the bond dimension exceeds this limit.
 - `low_rank_svd` if set to true, compute the low-rank subspace first and then perform SVD on the low-rank subspace only. This can be beneficial for simulations with large system dimensions. It is recommended to set `truncation` to `:abs` when using this option to avoid issues with determining the rank based on the relative cutoff when the full singular value spectrum is not computed.
-- `svd_filtering_tol` if set to a nonzero value, use an iTEBD scheme with SVD filtering on the physical indices. The extra filtering is performed with the given tolerance.
+- `svd_filtering_tol` if set to a nonzero value, use an iTEBD scheme with SVD filtering on the physical indices. The extra filtering is performed with the given tolerance, which should be well below `tol` (for example `tol / 10`): otherwise the compression keeps the filtering error and the bond dimension grows.
 - `ftype` is the real floating point type used in the computation (default `Float64`).
 """
 function uniTEMPO(s::AbstractMatrix{<:Number}, delta_t::Real, bcf::Union{Function,Vector}, tol::Real; auto_nc::Bool=true, n_c::Int=100_000, truncation::Symbol=:rel, cap_rank::Int=100_000, low_rank_svd::Bool=false, svd_filtering_tol::Real=0, ftype::DataType=Float64, max_rank::Int=100_000)
@@ -369,7 +370,7 @@ function uniTEMPO(s::AbstractMatrix{<:Number}, delta_t::Real, bcf::Union{Functio
         end
 
         if maximum([length(sAB), length(sBA)]) > max_rank
-            throw("Algorithm reached bond dimension limit $(max_rank).")
+            error("Algorithm reached bond dimension limit $(max_rank).")
         end
 
         next!(p, spinner="⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", showvalues=[("remaining steps", n_c - k - 1), ("current bond dimension", maximum([length(sAB), length(sBA)]))])
@@ -507,7 +508,7 @@ function uniTEMPO(s_ops::AbstractVector, delta_t::Real, bcf::Union{Function,Arra
         end
 
         if maximum([length(sAB), length(sBA)]) > max_rank
-            throw("Algorithm reached bond dimension limit $(max_rank).")
+            error("Algorithm reached bond dimension limit $(max_rank).")
         end
 
         next!(p, spinner="⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", showvalues=[("remaining steps", n_c - k - 1), ("current bond dimension", maximum([length(sAB), length(sBA)]))])

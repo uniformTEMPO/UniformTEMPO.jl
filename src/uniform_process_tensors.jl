@@ -891,7 +891,7 @@ end
 """
     new_rank(s::AbstractVector{<:Real}, tol::Real, truncation::Symbol; cap_rank::Int=100_000)
 
-Find a new rank for truncating ordered singular values `s` at a tolerance `tol` with truncation scheme `truncation`. Available are relative `:rel` and absolute `:abs`.
+Find a new rank for truncating ordered singular values `s` at a tolerance `tol` with truncation scheme `truncation`. With `:rel` the largest singular values are kept until their sum reaches `1 - tol` of the total; with `:abs` those with `s_i / s_1 > tol` are kept (relative to the largest one, despite the name). The rank is at most `cap_rank`.
 """
 function new_rank(s::AbstractVector{<:Real}, tol::Real, truncation::Symbol; cap_rank::Int=100_000)
     if truncation == :rel
@@ -906,7 +906,7 @@ function new_rank(s::AbstractVector{<:Real}, tol::Real, truncation::Symbol; cap_
         return minimum([length(s), rank_abs, cap_rank])
     end
 
-    throw(UndefVarError(truncation))
+    throw(ArgumentError("Unknown truncation scheme $truncation, use :rel or :abs."))
 end
 
 

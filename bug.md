@@ -261,3 +261,43 @@ Found in T12 (`test(T12): uniTEMPO path values and basis handling`; K15 of `test
     @assert s' == s "`s` must be hermitian (s' == s). If it is hermitian up to rounding, pass Hermitian(s)."
 ```
 and, in the list form, "All coupling operators must be hermitian (s' == s). If one is hermitian up to rounding, pass Hermitian(s)." `exact_gaussian_influence` (`:596`) is unchanged: it requires a diagonal `s`.
+
+## B19: `uniTEMPO` with an `ftype` other than `Float64` cannot finish (minor)
+Found in T13 (`test(T13): uniTEMPO input forms and options`; K9 of `test_plan.md`). Status: open, issue #8.
+
+**Problem.** `get_boundaries_uniTEMPO` (`src/unitempo_base.jl:173–178`) sends `Float64` to the default eigensolver backend and every other `ftype` to `EigsolveGeneric()`, which is declared in `src/UniformTEMPO.jl:18` but has no method, in `src/` or in the extensions. `uniTEMPO` runs the whole compression and fails at the last step:
+```julia
+uniTEMPO([1 0; 0 -1], 0.1, α, 1e-6; ftype=Float32)
+# MethodError: no method matching get_boundaries_uniTEMPO(::Matrix{ComplexF32}, ::Type{Float32}, ::UniformTEMPO.EigsolveGeneric)
+```
+**Fix.** None yet. Which types `ftype` should support, and what `EigsolveGeneric` should do, is asked in issue #8. Delegating it to the KrylovKit backend lets `Float32` finish (path values within about 6e-4 over 400 steps; tried in a scratch copy only). T13 tests `ftype = Float64` only. The `ftype` line of the docstring, added in B01, may need revising once the issue is settled.
+
+## B20: `uniTEMPO` crashes for a coupling operator proportional to the identity (minor)
+Found in T13 (`test(T13): uniTEMPO input forms and options`; K10). Status: fixed in T13.
+
+**Problem.** `degeneracy_filter` (`src/unitempo_base.jl:151`) rounds to `-log10(eps · max|s_vals|) - 3` digits, which is infinite when all values are zero. For `s ∝ 1`, or `s = 0`, all eigenvalue differences vanish, and `uniTEMPO` throws `InexactError: round(Int64, Inf, …)` instead of returning the trivial process tensor.
+
+**Fix.**
+```julia
+    scale = maximum(abs, s_vals)
+    digits = scale == 0 ? 0 : max(0, trunc(Int, -log10(eps(eltype(s_vals)) * scale)) - 3) # all values zero: nothing to round
+```
+`uniTEMPO` now returns the trivial process tensor (bond dimension 1, every path value 1) for `s = 0`, `1` and `2·1`.
+
+## B21: `uniTEMPO` throws a plain string at `max_rank`, and `UndefVarError` for an unknown truncation scheme (minor)
+Found in T13 (`test(T13): uniTEMPO input forms and options`; K16 and K17). Status: fixed in T13.
+
+**Problem.** Both `uniTEMPO` methods throw `"Algorithm reached bond dimension limit …"` as a `String` (`src/unitempo_base.jl:372, 510`), so `@test_throws ErrorException` cannot catch it (a match on the message still can). `new_rank` (`src/uniform_process_tensors.jl:909`) ends with `throw(UndefVarError(truncation))`, so `truncation = :foo` reports "`foo` not defined".
+
+**Fix.**
+```julia
+            error("Algorithm reached bond dimension limit $(max_rank).")          # both uniTEMPO methods
+    throw(ArgumentError("Unknown truncation scheme $truncation, use :rel or :abs."))   # new_rank
+```
+
+## B22: The `uniTEMPO` docstring omits the truncation criteria and the cost of `cap_rank` and `svd_filtering_tol` (minor)
+Found in T13 (`test(T13): uniTEMPO input forms and options`; C4 and C5). Status: fixed in T13.
+
+**Problem.** The docstrings of `uniTEMPO` and `new_rank` did not say what `tol` cuts: with `:rel` the singular values kept sum to 1 − tol of the total; with `:abs` those with sᵢ/s₁ > tol are kept, a relative cut despite the name. They did not say that `cap_rank` silently overrides `tol` while `max_rank` throws. Nothing said that `svd_filtering_tol` must be well below `tol`: at tol = 1e-9, `svd_filtering_tol` = 1e-9 or 1e-8 raises the bond dimension from 18 to 68 or 657, and the path error from 4e-9 to 2e-7 or 1e-6.
+
+**Fix.** The docstrings now state both criteria, that `tol` is not the error of the result, how `cap_rank` and `max_rank` differ, and that `svd_filtering_tol` should be well below `tol` (for example `tol / 10`). The name `:abs` is kept, since `examples/` use it.
