@@ -462,3 +462,27 @@ Against the exact resolvent it matched only at −ω (relative error 1.8 at +ω,
 c1[i] = transpose(ad) * (UpperTriangular(-T - im * ω[i] * I) \ sd)
 ```
 Now 8e-14 at +ω. The function is not exported; T25 compares it with `two_point_correlations_fourier`.
+
+## B33: The three- and four-point Fourier functions fail for the default `h_s = nothing` (minor)
+Found in T20 (`test(T20): three- and four-point Fourier correlations`). Status: fixed in T20.
+
+**Problem.** `four_point_correlations_fourier` (`src/uniform_process_tensors.jl:796`) checked the Hamiltonian with
+```julia
+@assert size(h_s) == (pt.s_dim, pt.s_dim) "Hamiltonian has invalid shape."
+```
+and `size(nothing)` throws a `MethodError`, so both functions (the three-point one calls the four-point one) worked only with `h_s` passed explicitly, as the example always does.
+
+**Fix.**
+```julia
+@assert isnothing(h_s) || size(h_s) == (pt.s_dim, pt.s_dim) "Hamiltonian has invalid shape."
+```
+**Test.** T20: the default call equals the call with `h_s = zeros(2, 2)`, and the three-point default call runs.
+
+## B34: The four-point function requires frequency grids of equal length because of a transposed allocation (minor)
+Found in T20 (`test(T20): three- and four-point Fourier correlations`). Status: fixed in T20.
+
+**Problem.** The result was allocated as `C = zeros(eltype(pt), size(ω_12, 1), size(ω_34, 1))` (`src/uniform_process_tensors.jl:826`), while `BLAS.geru!(α, D2[k2, :], D1[k1, :], C)` adds `α D2[k2, :] D1[k1, :]ᵀ` and so needs `(length(ω_34), length(ω_12))`, the documented order (rows `ω_34`, columns `ω_12`). An assert and the docstrings required equal lengths instead.
+
+**Fix.** `C = zeros(eltype(pt), size(ω_34, 1), size(ω_12, 1))`; the assert and the docstring sentence are removed (the docstrings now say the grids may differ in length).
+
+**Test.** T20: a 15-point `ω_34` gives rows 1:15 and a 7-point `ω_12` columns 3:9 of the full result.

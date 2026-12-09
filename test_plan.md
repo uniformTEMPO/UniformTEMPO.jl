@@ -325,14 +325,16 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Tolerance: Trotter O(Δt²); the package's generator `log(q)/Δt` differs from `𝓛` at that order.
 - Runtime: about 23 s standalone.
 
-**T20: Three- and four-point Fourier correlations against the exact resolvent** *(Benchmark; mirrors `examples/multi_time_correlations_fourier.jl`)*
+**T20: Three- and four-point Fourier correlations against the exact resolvent** *(Benchmark; mirrors `examples/multi_time_correlations_fourier.jl`; done: `test/physics_benchmarks/t20_multi_time_fourier.jl`; B33 and B34 fixed)*
 - Covers: `three_point_correlations_fourier` and `four_point_correlations_fourier`, transient and stationary.
-- Setup: the T16 model; superoperators mixing left- and right-acting operators; two different frequency grids of the same length, so the axis order is pinned down; waiting times `n₂₃ ∈ {0, 20}`.
-- Reference: the multi-time formula `R(ω₁₂, T, ω₃₄)` in section 3; the three-point function is the special case `O₃ = I`, T = 0.
-- Checks: agreement with the reference (Δt ratio in [3, 5]), and the axis order recorded in a comment.
-  - Plain operators (left-acting) give the same result as their superoperators (D5).
-  - Expected findings (D5, by reading): the default `h_s = nothing` fails at `@assert size(h_s)` in `four_point_correlations_fourier`, which the three-point function calls; frequency grids of different lengths fail because `C` is allocated as `(length(ω_12), length(ω_34))` while `geru!` fills `(length(ω_34), length(ω_12))`.
+- Setup: the T16 model (tol 1e-13, Δt ∈ {0.1, 0.05}); `o₁ = σx` and `o₃ = σz` from the right (superoperators), `o₂ = σ⁻` and `o₄ = σx` from the left (plain operators, D5); two different grids of 20 points, `ω₁₂ ∈ [−4, 4]` and `ω₂₃`/`ω₃₄ ∈ [−3.1, 2.9]`, neither containing 0; waiting times t₂₃ ∈ {0, 2}.
+- Reference: the multi-time formula in section 3 (resolvent per transformed interval, `e^{𝓛t₂₃}` for the waiting time); the three-point function is the special case `O₃ = I`, t₂₃ = 0.
+- Checks:
+  - Agreement with the reference, error ≤ 1.0·Δt² (observed 0.29–0.57·Δt², max |R| ≈ 3.7), Δt ratio in [3.9, 4.1] (observed 3.984–4.008). The transposed result is off by O(1), so this pins down the axis order (rows ω₂₃/ω₃₄, columns ω₁₂).
+  - Plain operators equal their left-acting superoperators (transient form; the stationary one starts `steadystate` from a random Krylov vector, 4e-10 between calls).
+  - B33: the default `h_s = nothing` works (it threw a `MethodError`). B34: grids of different lengths work (they were rejected because of a transposed allocation).
 - Tolerance: Trotter O(Δt²).
+- Runtime: about 25 s standalone.
 
 **T21: Two independent baths** *(Benchmark; mirrors docs "Combining two environments"; done: `test/physics_benchmarks/t21_two_independent_baths.jl`)*
 - Covers: `+` (the ACE combination), `truncate` of the combined tensor, multi-operator `uniTEMPO` with non-commuting operators, and the time steps accepted by `+`.

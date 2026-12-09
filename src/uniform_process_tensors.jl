@@ -747,7 +747,7 @@ Directly compute the half-sided Fourier transform of the three-time correlation 
 
     R(ω₁₂, ω₂₃) = ∫₀^∞ dt₁₂ ∫₀^∞ dt₂₃ e^{+iω₁₂t₁₂ + iω₂₃t₂₃} R(t₁₂, t₂₃),
 
-with the convention of `two_point_correlations_fourier` for each interval. The result is a matrix with rows indexed by `ω_23` and columns by `ω_12`: `R[i, j]` is the value at `(ω_12[j], ω_23[i])`. The current implementation requires `ω_12` and `ω_23` to have the same length.
+with the convention of `two_point_correlations_fourier` for each interval. The result is a matrix with rows indexed by `ω_23` and columns by `ω_12`: `R[i, j]` is the value at `(ω_12[j], ω_23[i])`. The two grids may have different lengths.
 
 Operators of size `s_dim × s_dim` act from the left; any other action is given as a superoperator of size `s_dim^2 × s_dim^2` (see `two_point_correlations`). `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
 
@@ -773,7 +773,7 @@ Directly compute the half-sided Fourier transform of the four-time correlation f
 
     R(ω₁₂, t₂₃, ω₃₄) = ∫₀^∞ dt₁₂ ∫₀^∞ dt₃₄ e^{+iω₁₂t₁₂ + iω₃₄t₃₄} R(t₁₂, t₂₃, t₃₄),
 
-with the convention of `two_point_correlations_fourier` for each interval. The result is a matrix with rows indexed by `ω_34` and columns by `ω_12`: `R[i, j]` is the value at `(ω_12[j], ω_34[i])`. The current implementation requires `ω_12` and `ω_34` to have the same length.
+with the convention of `two_point_correlations_fourier` for each interval. The result is a matrix with rows indexed by `ω_34` and columns by `ω_12`: `R[i, j]` is the value at `(ω_12[j], ω_34[i])`. The two grids may have different lengths.
 
 Operators of size `s_dim × s_dim` act from the left; any other action is given as a superoperator of size `s_dim^2 × s_dim^2` (see `two_point_correlations`). `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
 
@@ -793,8 +793,7 @@ function four_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{
     @assert size(o_2) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_2` has invalid shape."
     @assert size(o_3) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_3` has invalid shape."
     @assert size(o_4) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_4` has invalid shape."
-    @assert size(h_s) == (pt.s_dim, pt.s_dim) "Hamiltonian has invalid shape."
-    @assert size(ω_12) == size(ω_34) "Frequency arrays `ω_12` and `ω_34` have different lengths. Current implementation requires the same number of sampling points."
+    @assert isnothing(h_s) || size(h_s) == (pt.s_dim, pt.s_dim) "Hamiltonian has invalid shape."
 
     γ, r = spectrum(pt; h_s=h_s, enforce_physical=false)
 
@@ -822,8 +821,8 @@ function four_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{
         _c3k[k] = pt.v_l * (r[:, :, k]) * õ_4
     end
 
-    # output array 
-    C = zeros(eltype(pt), size(ω_12, 1), size(ω_34, 1))
+    # output array: rows ω_34, columns ω_12, as filled by geru! below (C += α D2[k2, :] D1[k1, :]ᵀ)
+    C = zeros(eltype(pt), size(ω_34, 1), size(ω_12, 1))
 
     # lorentzian peak contributions (fourier transform)
     D1 = @. (-1) / (im * ω_12' + γ)
