@@ -461,23 +461,35 @@ end
 
 
 """
+    as_superoperator(o::AbstractMatrix{<:Number}, s_dim::Int)
+
+Return `o` as a superoperator acting on the column-major vectorized density matrix. An operator of size `s_dim × s_dim` is taken as left-acting, `ρ ↦ oρ`, i.e. `kron(I(s_dim), o)`; anything else is returned as it is. Used by the correlation functions.
+"""
+function as_superoperator(o::AbstractMatrix{<:Number}, s_dim::Int)
+    return size(o) == (s_dim, s_dim) ? kron(I(s_dim), o) : o
+end
+
+
+"""
     two_point_correlations(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n_1::Int, n_2::Int, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}; h_s::Union{Nothing,AbstractMatrix{<:Number},Function} = nothing)
 
 
-Calculate the two-time correlation function ``⟨o₂(t+s)o₁(s)⟩`` for operators `o_1`, `o_2`. `h_s` is the system Hamiltonian, `n_1` is the number of initial time steps where `s = pt.delta_t * n_1` and `n_2` the number of evolution time steps `t = pt.delta_t * n_2`. Returns the correlation function for all `n <= n_2`. By default, the operators are left acting (Keldysh "+" contour). For right acting operators directly provide the superoperators. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
+Calculate the two-time correlation function ``c(t₁₂) = ⟨o₂(t₀₁ + t₁₂) o₁(t₀₁)⟩`` for operators `o_1`, `o_2`, written with the time intervals between events: `ρ_0` is prepared at time 0, `o_1` acts after `t₀₁ = n_1 * pt.delta_t`, and `o_2` a time `t₁₂` after `o_1`. Returns `c(t₁₂)` at `t₁₂ = 0, pt.delta_t, …, n_2 * pt.delta_t` (`n_2 + 1` values). `h_s` is an additional system Hamiltonian, constant or a function of time. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
+
+Operators of size `s_dim × s_dim` act from the left, `ρ ↦ oρ` (Keldysh "+" contour). Any other action is given as a superoperator of size `s_dim^2 × s_dim^2` on the column-major vectorized `ρ`, e.g. `kron(transpose(o), I(s_dim))` for the right action `ρ ↦ ρo`. The same holds for all correlation functions except `susceptibility`, which takes operators only.
 
 
-    two_point_correlations(pt::UniformPTMPO, n::Int, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}; h_s::Union{Nothing,AbstractMatrix{<:Number},Function} = nothing)
+    two_point_correlations(pt::UniformPTMPO, n::Int, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}; h_s::Union{Nothing,AbstractMatrix{<:Number}} = nothing)
 
-Calculate the stationary two-time correlation function ``⟨o₂(t)o₁(0)⟩`` for operators `o_1`, `o_2`. `h_s` is the system Hamiltonian and `n` is the number of time steps (as in `evolve`). 
+Calculate the stationary two-time correlation function ``c(t₁₂) = ⟨o₂(t₁₂) o₁(0)⟩``, in the steady state of `pt` with the constant Hamiltonian `h_s`, at `t₁₂ = 0, pt.delta_t, …, n * pt.delta_t`.
 
 """
 function two_point_correlations(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n_1::Int, n_2::Int, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}; h_s::Union{Nothing,AbstractMatrix{<:Number},Function}=nothing)
     if typeof(h_s) <: Function
         return two_point_correlations(pt, ρ_0, n_1, n_2, o_1, o_2, h_s)
     end
-    (size(o_1) == (pt.s_dim, pt.s_dim)) && (o_1 = kron(I(pt.s_dim), o_1)) # use left-acting if not superoperator
-    (size(o_2) == (pt.s_dim, pt.s_dim)) && (o_2 = kron(I(pt.s_dim), o_2))
+    o_1 = as_superoperator(o_1, pt.s_dim) # use left-acting if not superoperator
+    o_2 = as_superoperator(o_2, pt.s_dim)
     @assert size(o_1) == (pt.s_dim^2, pt.s_dim^2) "Operator 1 has incompatible shape."
     @assert size(o_2) == (pt.s_dim^2, pt.s_dim^2) "Operator 2 has incompatible shape."
 
@@ -509,8 +521,8 @@ function two_point_correlations(pt::UniformPTMPO, n::Int, o_1::AbstractMatrix{<:
     return two_point_correlations(pt, x0, 0, n, o_1, o_2; h_s)
 end
 function two_point_correlations(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, n_1::Int, n_2::Int, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, h_s::Function)
-    (size(o_1) == (pt.s_dim, pt.s_dim)) && (o_1 = kron(I(pt.s_dim), o_1))
-    (size(o_2) == (pt.s_dim, pt.s_dim)) && (o_2 = kron(I(pt.s_dim), o_2))
+    o_1 = as_superoperator(o_1, pt.s_dim)
+    o_2 = as_superoperator(o_2, pt.s_dim)
     @assert size(o_1) == (pt.s_dim^2, pt.s_dim^2) "Operator 1 has incompatible shape."
     @assert size(o_2) == (pt.s_dim^2, pt.s_dim^2) "Operator 2 has incompatible shape."
 
@@ -638,17 +650,21 @@ end
     two_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
 
 
-Directly compute the half-sided fourier transform of the two point function ``c(t) = ⟨o_2(t)o_1(0)⟩``, with the initial state `ρ_0` at time 0, evaluated at frequencies ω.
+Directly compute the half-sided Fourier transform of the two-time correlation function ``c(t₁₂) = ⟨o₂(t₁₂) o₁(0)⟩``, with the initial state `ρ_0` at time 0 and `t₁₂` the interval between `o_1` and `o_2`, at the frequencies `ω`:
+
+    C(ω) = ∫₀^∞ dt₁₂ e^{+iωt₁₂} c(t₁₂) = −Σ_k a_k / (iω + γ_k),
+
+where `c(t₁₂) = Σ_k a_k e^{γ_k t₁₂}` is expanded in the modes of the transfer matrix, with the rates `γ_k` of `spectrum(pt; h_s=h_s)`. Each mode gives a Lorentzian: a mode `γ_k = −κ − iΩ`, oscillating as `e^{−iΩt}`, peaks at `ω = +Ω` with half width `κ`. The rates are known modulo `2π/pt.delta_t`, so `ω` is meaningful for `|ω| < π/pt.delta_t`. The mode `γ = 0` (the steady state) carries the long-time limit of `c`, e.g. `⟨o₂⟩⟨o₁⟩` in the stationary case, and gives a pole at `ω = 0`. All Fourier routines (`two_point_correlations_fourier_schur`, `susceptibility`, `three_point_correlations_fourier`, `four_point_correlations_fourier`) use this convention, for each transformed interval.
 
     two_point_correlations_fourier(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
 
-If no initial state is passed then this computes the stationary correlation function. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
+If no initial state is passed then this computes the stationary correlation function, with the steady state at time 0. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
 
 This function accepts both superoperators and normal operators. Normal operators are always interpreted as left-acting. For right-acting operators, provide the corresponding superoperator `o_right = kron(transpose(o), I(size(o, 1)))`.
 """
 function two_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
-    (size(o_1) == (pt.s_dim, pt.s_dim)) && (o_1 = kron(I(pt.s_dim), o_1))
-    (size(o_2) == (pt.s_dim, pt.s_dim)) && (o_2 = kron(I(pt.s_dim), o_2))
+    o_1 = as_superoperator(o_1, pt.s_dim)
+    o_2 = as_superoperator(o_2, pt.s_dim)
 
     @assert size(o_1) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_1` has invalid shape."
     @assert size(o_2) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_2` has invalid shape."
@@ -681,11 +697,11 @@ end
     two_point_correlations_fourier_schur(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}} = nothing)
 
 
-Same as `two_point_correlations_fourier` but using Schur decomposition instead of diagonalization. More costly but guaranteed stability. Requires initial state as argument. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
+Same as `two_point_correlations_fourier`, with the same convention `C(ω) = ∫₀^∞ dt₁₂ e^{+iωt₁₂} c(t₁₂)`, but using the Schur decomposition of the generator `log(q)/pt.delta_t` instead of the diagonalization of `q`. More costly but guaranteed stability. Requires initial state as argument. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
 """
 function two_point_correlations_fourier_schur(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
-    (size(o_1) == (pt.s_dim, pt.s_dim)) && (o_1 = kron(I(pt.s_dim), o_1))
-    (size(o_2) == (pt.s_dim, pt.s_dim)) && (o_2 = kron(I(pt.s_dim), o_2))
+    o_1 = as_superoperator(o_1, pt.s_dim)
+    o_2 = as_superoperator(o_2, pt.s_dim)
 
     @assert size(o_1) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_1` has invalid shape."
     @assert size(o_2) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_2` has invalid shape."
@@ -700,8 +716,9 @@ function two_point_correlations_fourier_schur(pt::UniformPTMPO, ρ_0::AbstractMa
     sd = (Q'*((ss*transpose(o_1))[:]))[:]
     ad = (transpose((transpose(pt.v_l)*(I(pt.s_dim)[:]'*o_2))[:])*Q)[:]
 
+    # resolvent of the generator, ∫₀^∞ dt e^{+iωt} e^{Lt} = −(L + iω)⁻¹, as in two_point_correlations_fourier
     for i in eachindex(ω)
-        c1[i] = transpose(ad) * (UpperTriangular(-T + im * ω[i] * I) \ sd)
+        c1[i] = transpose(ad) * (UpperTriangular(-T - im * ω[i] * I) \ sd)
     end
 
     return c1
@@ -712,7 +729,7 @@ end
     susceptibility(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
 
 
-Directly compute the fourier transform of the stationary susceptibility ``χ(t-s) = iΘ(t-s) ⟨[o_2(t),o_1(s)]⟩`` evaluated at frequencies `ω`.
+Directly compute the Fourier transform of the stationary susceptibility ``χ(t₁₂) = iΘ(t₁₂) ⟨[o₂(t₁₂), o₁(0)]⟩`` at the frequencies `ω`, `χ(ω) = ∫₀^∞ dt₁₂ e^{+iωt₁₂} χ(t₁₂)`, with the convention of `two_point_correlations_fourier` (which it calls with the commutator superoperator of `o_1`). `o_1` and `o_2` are operators of size `s_dim × s_dim`.
 """
 function susceptibility(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, ω::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
     o_2_super = kron(I(pt.s_dim), o_2)
@@ -726,9 +743,13 @@ end
     three_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, ω_23::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
 
 
-Directly compute the half-sided fourier transform of the three point function `R(t, s) = ⟨o_3(t)o_2(s)o_1(0)⟩` evaluated at frequencies `ω_12` (time `s`) and `ω_23` (time `t`). 
+Directly compute the half-sided Fourier transform of the three-time correlation function ``R(t₁₂, t₂₃) = ⟨o₃(t₁₂ + t₂₃) o₂(t₁₂) o₁(0)⟩``, written with the intervals `t₁₂` between `o_1` and `o_2` and `t₂₃` between `o_2` and `o_3`, at the frequencies `ω_12` (conjugate to `t₁₂`) and `ω_23` (conjugate to `t₂₃`):
 
-The operators must be given as superoperators of size `s_dim^2 × s_dim^2` (for a left-acting operator `o`, use `kron(I(size(o, 1)), o)`). The result is a matrix with rows indexed by `ω_23` and columns by `ω_12`; the current implementation requires `ω_12` and `ω_23` to have the same length. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
+    R(ω₁₂, ω₂₃) = ∫₀^∞ dt₁₂ ∫₀^∞ dt₂₃ e^{+iω₁₂t₁₂ + iω₂₃t₂₃} R(t₁₂, t₂₃),
+
+with the convention of `two_point_correlations_fourier` for each interval. The result is a matrix with rows indexed by `ω_23` and columns by `ω_12`: `R[i, j]` is the value at `(ω_12[j], ω_23[i])`. The current implementation requires `ω_12` and `ω_23` to have the same length.
+
+Operators of size `s_dim × s_dim` act from the left; any other action is given as a superoperator of size `s_dim^2 × s_dim^2` (see `two_point_correlations`). `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
 
 
     three_point_correlations_fourier(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, ω_23::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
@@ -748,9 +769,13 @@ end
     four_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, o_4::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, n_23::Int, ω_34::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
 
 
-Directly compute the half-sided fourier transform of the four point correlation function R(t, τ) = ⟨o_4(t)o_3(τ+T)o_2(τ)o_1(0)⟩ evaluated at frequencies ω_12 (τ) and ω_34 (t), with waiting time T (n_23 time-steps).
+Directly compute the half-sided Fourier transform of the four-time correlation function ``R(t₁₂, t₂₃, t₃₄) = ⟨o₄(t₁₂ + t₂₃ + t₃₄) o₃(t₁₂ + t₂₃) o₂(t₁₂) o₁(0)⟩``, written with the intervals `t_ij` between `o_i` and `o_j`, over `t₁₂` and `t₃₄` at the frequencies `ω_12` and `ω_34`, with the waiting time `t₂₃ = n_23 * pt.delta_t` fixed:
 
-The operators must be given as superoperators of size `s_dim^2 × s_dim^2` (for a left-acting operator `o`, use `kron(I(size(o, 1)), o)`). The result is a matrix with rows indexed by `ω_34` and columns by `ω_12`; the current implementation requires `ω_12` and `ω_34` to have the same length. `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
+    R(ω₁₂, t₂₃, ω₃₄) = ∫₀^∞ dt₁₂ ∫₀^∞ dt₃₄ e^{+iω₁₂t₁₂ + iω₃₄t₃₄} R(t₁₂, t₂₃, t₃₄),
+
+with the convention of `two_point_correlations_fourier` for each interval. The result is a matrix with rows indexed by `ω_34` and columns by `ω_12`: `R[i, j]` is the value at `(ω_12[j], ω_34[i])`. The current implementation requires `ω_12` and `ω_34` to have the same length.
+
+Operators of size `s_dim × s_dim` act from the left; any other action is given as a superoperator of size `s_dim^2 × s_dim^2` (see `two_point_correlations`). `ρ_0` is either a system density matrix or a full system-bath state of size `bond_dim(pt) × s_dim^2`, as returned by `steadystate(pt; return_full=true)`.
 
 
     four_point_correlations_fourier(pt::UniformPTMPO, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, o_4::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, n_23::Int, ω_34::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
@@ -759,6 +784,10 @@ The operators must be given as superoperators of size `s_dim^2 × s_dim^2` (for 
 Stationary version that uses the steadystate as initial state.
 """
 function four_point_correlations_fourier(pt::UniformPTMPO, ρ_0::AbstractMatrix{<:Number}, o_1::AbstractMatrix{<:Number}, o_2::AbstractMatrix{<:Number}, o_3::AbstractMatrix{<:Number}, o_4::AbstractMatrix{<:Number}, ω_12::AbstractVector{<:Real}, n_23::Int, ω_34::AbstractVector{<:Real}; h_s::Union{Nothing,AbstractMatrix{<:Number}}=nothing)
+    o_1 = as_superoperator(o_1, pt.s_dim) # use left-acting if not superoperator
+    o_2 = as_superoperator(o_2, pt.s_dim)
+    o_3 = as_superoperator(o_3, pt.s_dim)
+    o_4 = as_superoperator(o_4, pt.s_dim)
 
     @assert size(o_1) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_1` has invalid shape."
     @assert size(o_2) == (pt.s_dim^2, pt.s_dim^2) "Operator `o_2` has invalid shape."

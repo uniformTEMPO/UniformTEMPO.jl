@@ -440,3 +440,25 @@ Found in T26 (`test(T26): ITensors export`). Status: fixed in T26.
 **Fix.** The docstring reads `pt.q * pt.cmb * pt.cmb'`, with a note on the prime.
 
 **Test.** T26(c) evolves five steps with `pti.q * pti.cmb * pti.cmb'` against `evolve`.
+
+## B31: The correlation-function docstrings mix absolute times and intervals and omit the Fourier convention (minor)
+Found in the D5 review before T18 (`test_plan.md` D5; commit `fix(D5): one Fourier convention and interval notation for the correlation functions`). Status: fixed in that commit.
+
+**Problem.** The docstrings of the correlation functions in `src/uniform_process_tensors.jl` wrote the three- and four-point functions with absolute times, e.g. `R(t, τ) = ⟨o_4(t)o_3(τ+T)o_2(τ)o_1(0)⟩` "at ω_34 (t)", while the code transforms over the intervals between operators. They did not state the sign of the half-sided transform (the examples pass `−ω`, `examples/spin_boson_fdt.jl:24`: "check that sign is correct"), the Lorentzian form of each mode, the valid band `|ω| < π/Δt`, or the pole at ω = 0. The stationary `two_point_correlations` listed a time-dependent `h_s`, which it does not accept.
+
+**Fix.** All docstrings use intervals, `t_ij` between `o_i` and `o_j`, with `ω_ij` conjugate to it (the existing names `ω_12`, `ω_23`, `ω_34` already follow this). `two_point_correlations_fourier` states the convention for all routines, `C(ω) = ∫₀^∞ dt e^{+iωt} c(t) = −Σ_k a_k/(iω + γ_k)`, and the others refer to it. The three- and four-point docstrings state the axis order (rows `ω_23`/`ω_34`, columns `ω_12`). Checked against the exact resolvent `−(𝓛 + iω)⁻¹` of a GKSL pseudomode tensor: all routines agree to 1e-13 (after B32).
+
+## B32: `two_point_correlations_fourier_schur` transforms with e^{−iωt}, the other routines with e^{+iωt} (minor)
+Found in the D5 review before T18 (`test_plan.md` D5; commit `fix(D5): one Fourier convention and interval notation for the correlation functions`). Status: fixed in that commit.
+
+**Problem.** At `src/uniform_process_tensors.jl:704` (before the fix) the Schur variant solved with `−T + iω`, i.e. `(−L + iω)⁻¹ = ∫₀^∞ dt e^{−iωt} e^{Lt}`, while its docstring says "Same as `two_point_correlations_fourier`", which uses `−1/(iω + γ_k)`, i.e. e^{+iωt}:
+```julia
+c1[i] = transpose(ad) * (UpperTriangular(-T + im * ω[i] * I) \ sd)
+```
+Against the exact resolvent it matched only at −ω (relative error 1.8 at +ω, 6e-14 at −ω).
+
+**Fix.**
+```julia
+c1[i] = transpose(ad) * (UpperTriangular(-T - im * ω[i] * I) \ sd)
+```
+Now 8e-14 at +ω. The function is not exported; T25 compares it with `two_point_correlations_fourier`.
