@@ -1,21 +1,8 @@
 using UniformTEMPO
 using Test
 
-# Tests that predate the SciPost test suite (as of commit b76a018)
-
-@testset "uniform_process_tensors" begin
-    include("test_uniform_process_tensors.jl")
-end
-
-@testset "uniform_mps" begin
-    include("test_uniform_MPS.jl")
-end
-
-@testset "unitempo_base" begin
-    include("test_unitempo.jl")
-end
-
-# SciPost test suite: one file per test ID of test_plan.md, one folder per source area.
+# SciPost test suite: one file per test ID of test_plan.md, one folder per source area. The tests that predated it
+# (as of b76a018) were retired as superseded, except the helper checks now in T28 and T29.
 # Every file also runs on its own, e.g. `julia --project=. test/unitempo/t01_compute_eta.jl`.
 
 @testset "unitempo" begin
@@ -23,6 +10,7 @@ end
     include("unitempo/t12_unitempo_paths.jl")
     include("unitempo/t13_unitempo_options.jl")
     include("unitempo/t14_unitempo_commuting.jl")
+    include("unitempo/t28_unitempo_helpers.jl")
 end
 
 @testset "process_tensors" begin
@@ -37,6 +25,7 @@ end
     include("process_tensors/t10_process_tensor.jl")
     include("process_tensors/t11_floquet_process_tensor.jl")
     include("process_tensors/t25_fourier_schur.jl")
+    include("process_tensors/t29_uniform_mps_helpers.jl")
 end
 
 @testset "physics_benchmarks" begin
