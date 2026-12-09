@@ -40,4 +40,5 @@ end
 
 @testset "physics_benchmarks" begin
     include("physics_benchmarks/t15_pure_dephasing.jl")
+    include("physics_benchmarks/t16_spin_boson_lorentzian.jl")
 end
