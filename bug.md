@@ -210,6 +210,8 @@ Found in T07 (`test(T07): truncate`). Status: docstring fixed in T07; whether th
 ```
 T07 checks only that the error shrinks as `tol` shrinks.
 
+**Update (T21).** On the two-bath example of the docs (`docs/src/advanced.md`, bond dimension 10 × 10 = 100), the Bloch vector under `h_s = 0.2σz + 0.4σy` changes by 2.3e-2, 5.4e-3 and 1.4e-3 for a cut at `tol` = 1e-6, 1e-8 and 1e-10: 23, 54 and 138·√`tol`, falling only like `tol`^0.3. Even the cut at 1e-10 changes the dynamics by more than the Trotter error at Δt = 0.05 (4.9e-4). T21 bounds the change by 100·√`tol` and checks that it shrinks with the cut.
+
 ## B14: The canonical form does not converge on a tensor with an unreachable block (minor)
 Found in T07 (`test(T07): truncate`). Status: open, for discussion in issue #5; no change to `src/`.
 
@@ -322,3 +324,32 @@ With the default `auto_nc = true`, two operators with a 1 × 1 or 3 × 3 correla
     bcf_size = typeof(bcf) <: Array ? (size(bcf, 2), size(bcf, 3)) : size(bcf(0))
     @assert bcf_size == (length(s_ops), length(s_ops)) "Number of coupling operators and size of bath correlation functions must match."
 ```
+
+## B24: `+` returns the smaller time step when it combines Δt with 2Δt (major)
+Found in T21 (`test(T21): two independent baths`; K8 of `test_plan.md`). Status: open, issue #10; the fix below is proposed, not applied.
+
+**Problem.** `+` accepts two tensors whose time steps differ by a factor of two (`src/uniform_process_tensors.jl:108`). The tensor with the smaller step then acts once on each side of the other, so the result spans the larger step, but it is returned with the smaller one (`:122`):
+```julia
+    if b.delta_t ≈ 2 * a.delta_t
+        aq_half = a.q
+    ...
+    return UniformPTMPO(a.s_dim, a.delta_t, q, v_r[:], transpose(v_l[:]))
+```
+`evolve` and `include_system_hamiltonian` then apply `h_s` over half of each step. On the two-bath example of T21 (σx bath at Δt = 0.05, σz bath at 0.1, `h_s = 0.2σz + 0.4σy`), the Bloch vector is off by 0.32 against the exact two-pseudomode solution; with `delta_t = 0.1` the error is 6.3e-4, the Trotter error at Δt = 0.1. The docstring does not mention the 2Δt case.
+
+**Fix (proposed).**
+```julia
+    if b.delta_t ≈ 2 * a.delta_t
+        aq_half = a.q # a acts for one step on each side of b: the result spans b.delta_t
+        delta_t = b.delta_t
+    else
+        @assert a.delta_t ≈ b.delta_t "time steps should be equal"
+        delta_t = a.delta_t
+        ...
+    end
+    ...
+    return UniformPTMPO(a.s_dim, delta_t, q, v_r[:], transpose(v_l[:]))
+```
+plus one docstring sentence: the time steps must be equal, or one twice the other, and the result then has the larger step.
+
+**Test.** T21(d) marks the time step (both orders) and the dynamics against the exact solution as `@test_broken`; they turn into `@test` with the fix.

@@ -330,19 +330,17 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Checks: agreement with the reference (Δt ratio in [3, 5]), and the axis order recorded in a comment.
 - Tolerance: Trotter O(Δt²).
 
-**T21: Two independent baths** *(Benchmark; mirrors docs "Combining two environments")*
-- Covers: `+` (the ACE combination) and multi-operator `uniTEMPO` with non-commuting operators.
-- Setup:
-  - System coupled through `σx` to bath 1 and through `σz` to bath 2, each with `α(t) = 0.2 exp(−|t| − it)`.
-  - `h_s = 0.2σz + 0.4σy`.
-  - Exact model with two pseudomodes, Nb = 4 each.
-- Reference: two-mode pseudomode exact dynamics.
+**T21: Two independent baths** *(Benchmark; mirrors docs "Combining two environments"; done: `test/physics_benchmarks/t21_two_independent_baths.jl`)*
+- Covers: `+` (the ACE combination), `truncate` of the combined tensor, multi-operator `uniTEMPO` with non-commuting operators, and the time steps accepted by `+`.
+- Setup: system coupled through `σx` to bath 1 and through `σz` to bath 2, each with `α(t) = 0.2 exp(−|t| − it)`; `h_s = 0.2σz + 0.4σy`; `ρ₀ = |+⟩⟨+|`; t ≤ 10; tol = 1e-12; Δt ∈ {0.1, 0.05}.
+- Reference: two-mode pseudomode exact dynamics, propagated in matrix form with `gksl_propagate` (added to `exact_references.jl`; equal to `exp(δ𝓛)` of `lindbladian` to 2e-14). **N_b = 10 per mode**, not the plan's 4: N_b = 4 → 5 changes the Bloch vector by 1.2e-3, 9 → 10 by 1.6e-10.
 - Checks:
-  - `pt1 + pt2` agrees with the reference (Δt ratio in [3, 5]).
-  - `truncate(pt1 + pt2, 1e-8)` agrees within the truncation tolerance.
-  - `uniTEMPO([σx, σz], Δt, t -> diagm([α(t), α(t)]), tol)` agrees with the reference (Δt ratio in [3, 5]).
-  - Unequal time steps raise an assertion error.
+  - (a) `pt1 + pt2`: bond dimension is the product; error ≤ 0.1·Δt² (observed 0.0626·Δt²); ratio in [3.9, 4.1] (observed 4.004); Richardson residual ≤ e(Δt/2)/10 (observed 1/58).
+  - (b) `uniTEMPO([σx, σz], Δt, diag(α, α), tol)`: error ≤ 0.1·Δt² (observed 0.0625–0.0626·Δt²); ratio in [3.9, 4.1] (observed 4.006; 3.762 at tol 1e-10). No Richardson check: the remainder is 1/5 of e(Δt/2) at tol 1e-12 (compression at the internal half step).
+  - (c) `truncate` on the docs example (tol 1e-8, Δt = 0.05, bond 100): bond falls (12 and 25), change ≤ 100·√tol (observed 23 and 54·√tol for cuts at 1e-6 and 1e-8), and it shrinks with the cut. The plan's "within the truncation tolerance" does not hold: see B13 (update in T21).
+  - (d) `+` with steps 0.05 and 0.075 throws "time steps should be equal"; with 0.05 and 0.1 the result should have `delta_t = 0.1` and match the reference: `@test_broken` (B24, issue #10).
 - Tolerance: Trotter O(Δt²).
+- Runtime: 83 s standalone, about 51 s in the suite (mostly the two multi-operator builds at tol 1e-12, ~33 s). Kept; listed in §10 for the final pass.
 
 **T22: Jaynes–Cummings model with a thermal mode** *(Benchmark; mirrors `examples/jaynes_cummings.jl`; done: `test/physics_benchmarks/t22_jaynes_cummings_thermal.jl`)*
 - Covers: multi-operator `uniTEMPO` with correlated, non-commuting coupling operators and a matrix-valued BCF.
@@ -473,7 +471,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 |---|---|---|---|---|
 | K1 | *Confirmed.* `four_point_correlations_fourier` asserts `size(h_s)`, but `h_s` defaults to `nothing`. Calls without `h_s` fail with `MethodError`, including `three_point_…`, which delegates to it. | `uniform_process_tensors.jl:774` | Check the shape only when `h_s` is given. | T20 |
 | K7 | *Confirmed.* The exported `truncate` clashes with `Base.truncate`: after `using UniformTEMPO`, `truncate` is an `UndefVarError` in user code, and `Base.truncate` is hidden as well. | `UniformTEMPO.jl:21` | Add a method to `Base.truncate` (works unqualified; `UniformTEMPO.truncate` keeps working), or stop exporting it. **Decided (T07):** no longer exported (B12). | T07 (done) |
-| K8 | *Confirmed.* `+` with time steps Δt and 2Δt returns `delta_t = Δt`, while the combined propagator spans 2Δt (probe: 0.1 + 0.2 gives 0.1). `include_system_hamiltonian` and `evolve` then use the wrong step. | `uniform_process_tensors.jl:122` | Return `b.delta_t` in the 2Δt branch. | T21 |
+| K8 | *Confirmed; B24, issue #10 (open, fix proposed); T21(d) `@test_broken`.* `+` with time steps Δt and 2Δt returns `delta_t = Δt`, while the combined propagator spans 2Δt (probe: 0.1 + 0.2 gives 0.1). `include_system_hamiltonian` and `evolve` then use the wrong step. | `uniform_process_tensors.jl:122` | Return `b.delta_t` in the 2Δt branch. | T21 |
 | K9 | *Confirmed.* `uniTEMPO(...; ftype = Float32)` cannot finish: `get_boundaries_uniTEMPO` dispatches to `EigsolveGeneric()`, which has no method. | `unitempo_base.jl:177`, `UniformTEMPO.jl:18` | Add the missing method, using KrylovKit, which works for any number type. | T13 (open: B19, issue #8) |
 | K10 | *Confirmed.* `degeneracy_filter` throws `InexactError` when all values are zero, so `uniTEMPO` crashes for a coupling operator proportional to the identity, or zero. | `unitempo_base.jl:151` | Handle the all-zero input explicitly. | T13 (done: B20) |
 
@@ -588,3 +586,10 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 | D3 | Isolating the extension tests (K2): a separate `julia` process, or running them last and restoring the backend afterwards. The lean is the second. | open, settle at P3 |
 | D4 | File layout, revised 2026-12-07: one file per test ID, one folder per source area, all listed explicitly in `test/runtests.jl` (which fixes the order; the extensions run last, see D3). Each file is a plain `@testset` with its own `using` lines, so it also runs on its own. Folders: `test/unitempo/` (T01, T12–T14), `test/process_tensors/` (T02–T11, T25), `test/physics_benchmarks/` (T15–T24; "benchmark" in Julia usually means timing), `test/extensions/` (T26–T27). Files are named `tNN_<short_name>.jl`, e.g. `test/unitempo/t01_compute_eta.jl`. The pre-existing files `test_unitempo.jl`, `test_uniform_process_tensors.jl` and `test_uniform_MPS.jl` stay as they are. `@safetestset` (SafeTestsets.jl, one module per file) was considered and set aside for now. | **accepted** |
 | D5 | Multi-time correlations (also C10–C14 in section 8.8), in time and in frequency (`two_point_correlations`, `two_point_correlations_fourier`, `two_point_correlations_fourier_schur`, `susceptibility`, `three_point_correlations_fourier`, `four_point_correlations_fourier`): unify their notation and possibly implement a general multi-time correlation function. Known points: the docstrings mix absolute times and time intervals (`⟨o_4(t)o_3(τ+T)o_2(τ)o_1(0)⟩`, while the transforms run over the intervals between operators); the three-point function names its second frequency `ω_23`, the four-point one `ω_34`; the two-point functions accept plain operators, the three- and four-point ones only superoperators; there is no time-domain three- or four-point function. | open, settle before T18 |
+
+## 10. Final pass: points to revisit
+
+To check once every planned test is written, before the pull request.
+
+- **Runtime of T21.** 83 s standalone, about 51 s in the suite (full suite about 166 s after T21). Most of it is the two multi-operator builds of T21(b) at tol = 1e-12 (~33 s). Kept at 1e-12 on purpose (user's decision at T21): at 1e-11 the Δt ratio drops to 3.88 (band [3.7, 4.3] needed) and the test is about 14 s faster. Revisit together with the total suite runtime.
+- **Open `@test_broken`.** T21(d), three checks for B24 (issue #10): turn into `@test` when the fix lands.

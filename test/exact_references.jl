@@ -77,3 +77,28 @@ function random_hermitian(d)
     A = randn(ComplexF64, d, d)
     return (A + A') / 2
 end
+
+"""
+    gksl_propagate(H, L_ops, ρ, t, δ)
+
+States at the times `0, δ, 2δ, …, t` of the GKSL master equation `dρ/dt = -i[H, ρ] + Σ_L (LρL† - {L†L, ρ}/2)`, starting
+from `ρ`. Each step applies `exp(δ𝓛)` as its Taylor series, acting on `ρ` as a matrix (the superoperator of
+`lindbladian` is not built), summed until a term falls below 1e-16 of the sum. For joint states too large for
+`lindbladian`, e.g. a qubit with two pseudomodes.
+"""
+function gksl_propagate(H, L_ops, ρ, t, δ)
+    H_eff = H - im * sum(L' * L for L in L_ops) / 2 # -i[H, ρ] - {K, ρ} = -i H_eff ρ + i ρ H_eff†, with K = Σ L†L/2
+    gksl(x) = -im * (H_eff * x - x * H_eff') + sum(L * x * L' for L in L_ops)
+    states = [ρ]
+    for _ in 1:round(Int, t / δ)
+        term = ρ
+        k = 0
+        while norm(term) > 1e-16 * norm(ρ)
+            k += 1
+            term = (δ / k) * gksl(term)
+            ρ = ρ + term
+        end
+        push!(states, ρ)
+    end
+    return states
+end
