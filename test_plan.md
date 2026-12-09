@@ -297,14 +297,13 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Tolerance: Trotter O(Δt²).
 - Runtime: about 2 s in the suite, 21 s standalone.
 
-**T17: Steady state against the exact pseudomode steady state** *(Benchmark)*
-- Covers: `steadystate` on a `uniTEMPO` process tensor with `h_s`.
-- Setup: the T16 model.
-- Reference: the null vector of `𝓛`, reduced to the system.
-- Checks:
-  - Error at Δt and Δt/2, with ratio in [3, 5].
-  - `evolve` at long times approaches the same state.
+**T17: Steady state against the exact pseudomode steady state** *(Benchmark; done: `test/physics_benchmarks/t17_steadystate_pseudomode.jl`)*
+- Covers: `steadystate` on a `uniTEMPO` process tensor with `h_s`, default Krylov solver (seeded) and `ED = true`.
+- Setup: the T16 model, tol = 1e-13, Δt ∈ {0.1, 0.05} (Δt = 0.025 left out: ratio 5.1 at tol 1e-13, 0.39 at 1e-12, K19).
+- Reference: the null vector of `𝓛` (N_b = 12; null space asserted 1-dimensional, null singular value 9e-16, next 0.17), reduced to the system; differs from N_b = 16 by 1e-14.
+- Checks: (a) Bloch error ≤ 0.05·Δt² (observed 0.0232·Δt²); (b) ratio in [3.9, 4.1] (observed 4.004; tightened from [3, 5]); (c) Richardson residual ≤ e(Δt/2)/100 (observed 1/763); (d) Hermitian to 1e-8 (K20; observed ≤ 2e-9) and positive (smallest eigenvalue 0.228); (e) Krylov and `ED` agree to 1e-8 (at most 6.4e-10 over seeds 1–20); (f) `evolve` from |+⟩⟨+| to t = 80, divided by its trace (K20), within 1e-8 of `steadystate` at the same Δt (the difference is the Krylov error). Passes for seeds 1–20.
 - Tolerance: Trotter O(Δt²).
+- Runtime: about 1 s in the suite, 22 s standalone.
 
 > **T18–T20, T23 and T25 wait for decision D5** (notation of the multi-time correlation functions, and possibly a general multi-time correlation function). Their setup and checks below may change once D5 is settled.
 
