@@ -353,3 +353,61 @@ Found in T21 (`test(T21): two independent baths`; K8 of `test_plan.md`). Status:
 plus one docstring sentence: the time steps must be equal, or one twice the other, and the result then has the larger step.
 
 **Test.** T21(d) checks the time step of the result in both orders and its dynamics against the exact two-pseudomode solution (error 6.3e-4 ≤ 0.1·Δt²); these were `@test_broken` until the fix.
+
+## B25: `combine_no_trotter` is written for another index order of `q` and fails on every input (major)
+Found in T24 (`test(T24): triangular_combine and combine_no_trotter`; K4 of `test_plan.md`). Status: open, [issue #12](https://github.com/uniformTEMPO/UniformTEMPO.jl/issues/12); fix proposed, not applied.
+
+**Problem.** `q` is stored as (aux-out, sys-out, aux-in, sys-in), so `size(q, 1)` is the bond dimension and `size(q, 2)` is `s_dim²`. `combine_no_trotter` (`src/uniform_process_tensors.jl:134`) reads them the other way round: it pads each logarithm with an identity of size `s_dim²` instead of the other tensor's bond dimension, and it adds the two generators on different index orders:
+```julia
+    g1 = reshape(kron(I(size(pt2.q, 2)), log(reshape(pt1.q, size(pt1.q, 1) * size(pt1.q, 2), :))), ...)
+```
+With unequal bond dimensions it throws a `DimensionMismatch`. With equal ones (χ) it returns `q` of size (χ, s_dim⁴, χ, s_dim⁴) with `v_r` of length χ², which `evolve` rejects ("Initial state has invalid shape"). The function carries `#TODO: test this function`.
+
+**Fix (proposed).** Build log Q₁ ⊗ 1 + 1 ⊗ log Q₂ on the joint index (aux1, aux2, sys), with aux1 fastest as in `+`:
+```julia
+    χ1, χ2, n = bond_dim(pt1), bond_dim(pt2), pt1.s_dim^2
+    g1 = permutedims(reshape(kron(I(χ2), log(reshape(pt1.q, χ1 * n, :))), χ1, n, χ2, χ1, n, χ2), [1, 3, 2, 4, 6, 5])
+    g2 = permutedims(reshape(kron(I(χ1), log(reshape(pt2.q, χ2 * n, :))), χ2, n, χ1, χ2, n, χ1), [3, 1, 2, 6, 4, 5])
+    q = reshape(exp(reshape(g1 + g2, χ1 * χ2 * n, :)), χ1 * χ2, n, χ1 * χ2, n)
+    return UniformPTMPO(pt1.s_dim, pt1.delta_t, q, kron(pt2.v_r, pt1.v_r), transpose(kron(pt2.v_l[:], pt1.v_l[:])))
+```
+With it, two pseudomode tensors combine into the exact joint propagator (error 5e-14 against the two-mode GKSL dynamics at Δt = 0.2 and 0.1, where `+` is off by 0.031·Δt²). On `uniTEMPO` tensors with `h_s = 0` it removes most of the splitting between the baths (7e-9 and 1e-6 at tol 1e-12 and 1e-10, against 5e-5 for `+`). Results that looked erratic in the probes (8e-4 in some runs) came from Julia's matrix `log` (B28), not from the function.
+
+**Test.** T24(b) marks the pseudomode check and the `uniTEMPO` check as `@test_broken`.
+
+## B26: `triangular_combine` and `combine_no_trotter` compare time steps with `==` (minor)
+Found in T24 (`test(T24): triangular_combine and combine_no_trotter`; K18 of `test_plan.md`). Status: fixed in T24.
+
+**Problem.** `+` accepts time steps that agree up to rounding (`≈`), but `triangular_combine` (`src/uniform_process_tensors.jl:935`) and `combine_no_trotter` (`:136`) require `==`. A step changed with `^` differs by rounding: `uniTEMPO(σz, 0.1, α, tol)^3` has `delta_t = 0.30000000000000004`, so both reject it against a tensor built at 0.3, while `+` combines them.
+```julia
+    @assert pt1.delta_t == pt2.delta_t "time steps should be equal"
+```
+**Fix.** `@assert pt1.delta_t ≈ pt2.delta_t "time steps should be equal"` in both (the same message as `+`; `combine_no_trotter` said "Time steps are not equal.").
+
+**Test.** T24(c): `triangular_combine` accepts the two steps and returns 0.3; `combine_no_trotter` stays `@test_broken` because of B25. Different steps (0.3 and 0.2) are rejected by both with the message of `+`.
+
+## B27: The canonical form iterates to its cap of 10⁴ steps at large bond dimensions (major)
+Found in T24 (`test(T24): triangular_combine and combine_no_trotter`). Status: open, [issue #11](https://github.com/uniformTEMPO/UniformTEMPO.jl/issues/11); fix proposed, not applied.
+
+**Problem.** `left_orthogonalize` and `right_orthogonalize` (`src/uniform_MPS.jl:22, 55`) iterate until the measure `maximum(abs.(r' * r / tr(r' * r) * size(r, 2) - I))` falls below a fixed `tol = 1e-14`:
+```julia
+    while convergence > tol
+```
+Rounding puts a floor under that measure which grows with the bond dimension χ. On `uniTEMPO(σx, 0.1, α, 1e-12) + uniTEMPO(σz, 0.1, α, 1e-12)` (the two baths of T21, χ = 676) the floor sits right at the threshold and varies between runs: 1.5e-14 in one run (two builds, identical traces), 0.9–1.1e-14 in another (below 1e-14 at step 91). When it stays above, the loop runs to `maxIter = 1e4` at 0.67 s per QR step, about two hours per side, so `UniformTEMPO.truncate(pt, 1e-8)` takes about four hours before warning "left decomposition has not converged" (this stopped the first T24 run). At χ = 441 the measure reaches 8e-15 in 129 steps (30 s per side). B14 is a different failure: there the measure stalls at 0.11.
+
+**Fix (proposed).** Scale the threshold with the bond dimension in both functions, so that it stays above the rounding floor:
+```julia
+    while convergence > max(tol, size(x, 1) * eps(real(eltype(x))))
+```
+(1.5e-13 at χ = 676; unchanged at 1e-14 for χ ≤ 45). Checked on a scratch copy: `truncate(pt, 1e-8)` at χ = 676 then finishes in 156 s. A criterion that stops when the measure no longer decreases would also work.
+
+**Test.** T24 compares `triangular_combine` with `truncate` on the docs example (χ = 100) instead of the χ = 676 tensor.
+
+## B28: Julia's matrix `log` returns wrong results at random for matrices larger than 64 × 64 (major, external)
+Found in T24 (`test(T24): triangular_combine and combine_no_trotter`). Status: open, outside the package; no change to `src/`.
+
+**Problem.** In Julia 1.11.7, `log(Q)` of a dense complex matrix larger than 64 × 64 goes through the blocked square root `_sqrt_quasitriu!` (`stdlib/v1.11/LinearAlgebra/src/triangular.jl:2458`), which reads entries below the diagonal of a copy that are never initialised. On a 76 × 76 `uniTEMPO` tensor matrix (`reshape(pt.q, χ * s_dim², :)`, χ = 19) 1–3 % of the calls return a wrong logarithm, with relative error ‖exp(log Q) − Q‖/‖Q‖ = 0.41, with 16 BLAS threads or one; `sqrt(Q)` and `Q^0.5` (used by `+` and `^`) are not affected. Fixed upstream in [LinearAlgebra.jl #1803](https://github.com/JuliaLang/LinearAlgebra.jl/pull/1803) (merged 2026-10-27; backports to the 1.13 and 1.14 lines, and to 1.10 in [julia #64373](https://github.com/JuliaLang/julia/pull/64373), which reports the same 0.41 for dense matrices larger than 64 on 1.10.10); no 1.11 or 1.12 backport was listed.
+
+**Affected in the package.** The two functions that take a matrix logarithm of `q`: `combine_no_trotter` (`src/uniform_process_tensors.jl:139–140`) and `two_point_correlations_fourier_schur` (`:696`), whenever χ·s_dim² > 64. The docs CI runs Julia 1.10.
+
+**Test.** T24(b) keeps its `uniTEMPO` check at χ·s_dim² = 56. T25 (`two_point_correlations_fourier_schur`) will need the same care.

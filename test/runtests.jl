@@ -44,4 +44,5 @@ end
     include("physics_benchmarks/t17_steadystate_pseudomode.jl")
     include("physics_benchmarks/t21_two_independent_baths.jl")
     include("physics_benchmarks/t22_jaynes_cummings_thermal.jl")
+    include("physics_benchmarks/t24_combine_variants.jl")
 end

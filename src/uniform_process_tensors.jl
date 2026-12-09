@@ -133,7 +133,7 @@ same as `+` but formally avoids Trotter errors by re-exponentiation. Can be unst
 """
 function combine_no_trotter(pt1::UniformPTMPO, pt2::UniformPTMPO)
     #TODO: test this function
-    @assert pt1.delta_t == pt2.delta_t "Time steps are not equal."
+    @assert pt1.delta_t ≈ pt2.delta_t "time steps should be equal"
     @assert pt1.s_dim == pt2.s_dim "system dimensions should be equal"
 
     g1 = reshape(kron(I(size(pt2.q, 2)), log(reshape(pt1.q, size(pt1.q, 1) * size(pt1.q, 2), :))), size(pt1.q, 1) * size(pt2.q, 2) * size(pt1.q, 2), :)
@@ -932,7 +932,7 @@ end
 Add two environments while keeping only dominant singular values via preselection, as in [Cygorek et.al., Phys. Rev. Research 6, 043203 (2024)]. Both process tensors are orthogonalized internally.
 """
 function triangular_combine(pt1::UniformPTMPO, pt2::UniformPTMPO, tol)
-    @assert pt1.delta_t == pt2.delta_t "time steps should be equal"
+    @assert pt1.delta_t ≈ pt2.delta_t "time steps should be equal"
     @assert pt1.s_dim == pt2.s_dim "system dimensions should be equal"
     pt1, s1 = orthogonalize(pt1)
     pt2, s2 = orthogonalize(pt2)

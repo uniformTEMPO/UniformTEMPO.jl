@@ -375,13 +375,15 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 
 ### P2: Internal functions with user relevance
 
-**T24: `triangular_combine` and `combine_no_trotter`** *(Benchmark)*
-- Covers: `UniformTEMPO.triangular_combine` and `UniformTEMPO.combine_no_trotter`. The latter carries `#TODO: test this function`.
-- Setup and reference: as in T21.
+**T24: `triangular_combine` and `combine_no_trotter`** *(Benchmark; done: `test/physics_benchmarks/t24_combine_variants.jl`; B25 and B27 open, B26 fixed)*
+- Covers: `UniformTEMPO.triangular_combine` and `UniformTEMPO.combine_no_trotter` (marked `#TODO: test this function`, K4), and their time-step checks (K18).
+- Setup and reference: the two-bath model of T21 (σx and σz baths, α(t) = 0.2 exp(−|t| − it), `h_s = 0.2σz + 0.4σy`, ρ₀ = |+⟩⟨+|, t ≤ 10), against the two-pseudomode dynamics (`gksl_propagate`, N_b = 10).
 - Checks:
-  - `triangular_combine(pt1, pt2, tol)` agrees with the exact dynamics and with `truncate(pt1 + pt2, tol)`.
-  - `combine_no_trotter(pt1, pt2)` agrees with the exact dynamics. It has no Trotter error between the two baths, so its error should be smaller than that of `+`. Instability caused by the matrix logarithm is reported as a finding.
-- Tolerance: Trotter O(Δt²) and the SVD `tol`.
+  - (a) `triangular_combine` on `uniTEMPO` tensors at tol 1e-12, Δt ∈ {0.1, 0.05}, with the half-step splitting of `+`: at cut 0 it has the bond dimension of `+` and its dynamics to 1e-8 (observed 7e-12, 4e-10); at cuts 1e-8, 1e-10 and 1e-12 the bond dimension falls, the change against `+` is ≤ 1000·√cut (observed 6.6–230·√cut) and shrinks with the cut, and at 1e-12 the error against the exact dynamics is ≤ 0.1·Δt². On the docs example (bond dimension 100), the change is ≤ 3 times that of `truncate(pt1 + pt2, cut)` (observed 1.14 and 1.78 at cuts 1e-6 and 1e-8). Not on the χ = 676 tensor: `truncate` takes hours there (B27).
+  - (b) `combine_no_trotter` on two pseudomode tensors (`UniformPTMPO_from_GKSL`, N_b = 3, `h_s` in the first) reproduces the two-mode dynamics at the same N_b to 1e-12 at Δt = 0.2 and 0.1, where `+` is off by ≥ 0.01·Δt² (observed 0.031·Δt²); on `uniTEMPO` tensors (tol 1e-8, Δt = 0.1, χ = 14) with `h_s` in `evolve`, error ≤ 0.1·Δt². `@test_broken` until B25 is fixed (observed 5e-14 and 1.4e-13, and 0.063·Δt², with the corrected function). The `uniTEMPO` case stays at χ·s_dim² ≤ 64 because of B28 (Julia's matrix `log`).
+  - (c) A step changed with `^` (0.1·3 = 0.30000000000000004 against 0.3): `+` and `triangular_combine` accept it (B26 fixed in T24: `≈` instead of `==`); `combine_no_trotter` `@test_broken` (B25). Different steps are rejected by both with the message of `+`.
+- Tolerance: Trotter O(Δt²); rounding for the exact cases.
+- Runtime: about 52 s standalone, about 15 s more in the full suite (443 pass, 4 broken, ~171 s).
 
 **T25: `two_point_correlations_fourier_schur`** *(Unit)*
 - Covers: `UniformTEMPO.two_point_correlations_fourier_schur`.
@@ -389,6 +391,7 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Reference: `two_point_correlations_fourier` and the exact resolvent from T19.
 - Checks: agreement with both.
 - Tolerance: floating point against the diagonalisation version; Trotter O(Δt²) against the exact resolvent.
+- Note (B28): the function takes a matrix `log` of `q`; Julia's `log` returns wrong results at random for matrices larger than 64 × 64 (Julia 1.11.7), so keep χ·s_dim² ≤ 64 or check `exp(log Q) ≈ Q`.
 
 ### P3: Extensions
 
@@ -480,7 +483,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 | # | Issue | Where | Reached in |
 |---|---|---|---|
 | K2 | Loading OrdinaryDiffEq switches the global `local_channel` backend for the whole session, so test order matters. This is intended, per `docs/src/troubleshooting.md`, but it is a hazard for the test suite. | `ext/UniTEMPOOrdinaryDiffEqExt.jl:20` | T27 (D3) |
-| K4 | `combine_no_trotter` is marked as untested. | `uniform_process_tensors.jl:132` | T24 |
+| K4 | *Confirmed broken: B25 (open, issue #12, fix proposed); T24(b) `@test_broken`.* `combine_no_trotter` is marked as untested. | `uniform_process_tensors.jl:132` | T24 |
 | K5 | `Pkg.test()` fails: `Project.toml` declares no test dependencies. Confirmed; fixed in T01 (B04). | `Project.toml` | T01 (D2) |
 | K6 | `examples/spin_boson_fdt.jl` evaluates the FDT at −ω; the convention derived in T23 suggests +ω. | example | T23 |
 | K11 | `compute_η` uses an absolute `hcubature` tolerance of 1e-7, while η scales with Δt². Confirmed in T01 for the diagonal tile η₁ only (relative error 2.4e-3 at Δt = 0.01); the square tiles are accurate to about 1e-14. Issue #3 (B03); fixed on 2026-12-08 (η₁ as a 1D integral, reltol 1e-10), the issue stays open for review. | `unitempo_base.jl:36–37` | T01 |
@@ -497,7 +500,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 |---|---|---|---|---|
 | K16 | Errors are thrown as plain strings (`throw("…")`), so `@test_throws ErrorException` cannot catch them. Fixed for `process_tensor` in T10 (B16). | `uniform_process_tensors.jl:567, 584` (fixed); `unitempo_base.jl:372, 510` | Use `error("…")`. | T10 (done), T13 (done: B21) |
 | K17 | `new_rank` throws `UndefVarError` for an unknown truncation scheme. | `uniform_process_tensors.jl:915` | Throw `ArgumentError`. | T13 (done: B21) |
-| K18 | Time steps are compared with `==` in `combine_no_trotter` and `triangular_combine`, but with `≈` in `+`. A tensor produced by `pt^y` can fail the `==` check by rounding alone. | `uniform_process_tensors.jl:133, 937` | Use `≈`. | T24 |
+| K18 | *Confirmed: B26, fixed in T24; checked in T24(c).* Time steps are compared with `==` in `combine_no_trotter` and `triangular_combine`, but with `≈` in `+`. A tensor produced by `pt^y` can fail the `==` check by rounding alone. | `uniform_process_tensors.jl:133, 937` | Use `≈`. | T24 |
 
 ### 8.4 Docstrings that disagree with the code (K3)
 
@@ -591,4 +594,5 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 
 To check once every planned test is written, before the pull request.
 
+- **Open `@test_broken`.** T24(b) three checks and T24(c) one check for B25 (`combine_no_trotter`): turn into `@test` when the fix lands. B27 (canonical form at large χ) has no broken check: T24 avoids `truncate` at χ = 676.
 - **Runtime of T21.** 83 s standalone, about 51 s in the suite (full suite about 166 s after T21). Most of it is the two multi-operator builds of T21(b) at tol = 1e-12 (~33 s). Kept at 1e-12 on purpose (user's decision at T21): at 1e-11 the Δt ratio drops to 3.88 (band [3.7, 4.3] needed) and the test is about 14 s faster. Revisit together with the total suite runtime.
