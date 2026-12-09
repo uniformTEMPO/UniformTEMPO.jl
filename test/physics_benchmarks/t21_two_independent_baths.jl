@@ -95,12 +95,12 @@ isdefined(@__MODULE__, :lindbladian) || include(joinpath(@__DIR__, "..", "exact_
     pb = uniTEMPO(σz, 0.1, α, 1e-10)
     pc = uniTEMPO(σz, 0.075, α, 1e-10)
     @test_throws "time steps should be equal" pa + pc
-    # B24 (issue #10): the 2Δt combination is returned with the smaller step, 0.05, so that evolve applies h_s over half
-    # of each step (Bloch-vector error 0.32). Marked broken until the fix; with delta_t = 0.1 the error is 6.3e-4,
-    # the Trotter error at Δt = 0.1, which the bound 0.1·Δt² of (a) allows.
-    @test_broken (pa + pb).delta_t ≈ 0.1
-    @test_broken (pb + pa).delta_t ≈ 0.1
+    # B24 (issue #10, fixed): the 2Δt combination was returned with the smaller step, 0.05, so that evolve applied h_s
+    # over half of each step (Bloch-vector error 0.32). With delta_t = 0.1 the error is 6.3e-4, the Trotter error at
+    # Δt = 0.1, which the bound 0.1·Δt² of (a) allows.
+    @test (pa + pb).delta_t ≈ 0.1
+    @test (pb + pa).delta_t ≈ 0.1
     pt_ab = pa + pb
     r_ab = bloch.(evolve(pt_ab, ρ0, round(Int, t_max / pt_ab.delta_t); h_s=h_s))
-    @test_broken max_error(r_ab, pt_ab.delta_t) <= 0.1 * 0.1^2
+    @test max_error(r_ab, pt_ab.delta_t) <= 0.1 * 0.1^2
 end

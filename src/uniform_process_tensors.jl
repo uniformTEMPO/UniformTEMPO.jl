@@ -97,6 +97,7 @@ end
     +(a::UniformPTMPO, b::UniformPTMPO)
 
 combine two Uniform PT-MPOs `a` and `b` in second order Trotter using the ACE combination scheme [Cygorek et.al., Nature Physics 18, 662–668 (2022)]. 
+The time steps must be equal, or one twice the other: then the tensor with the smaller step acts for one step on each side of the other, and the result has the larger step.
 """
 function +(a::UniformPTMPO, b::UniformPTMPO)
     @assert a.s_dim == b.s_dim "system dimensions should be equal"
@@ -106,9 +107,11 @@ function +(a::UniformPTMPO, b::UniformPTMPO)
     end
 
     if b.delta_t ≈ 2 * a.delta_t
-        aq_half = a.q
+        aq_half = a.q # a acts for one step on each side of b: the result spans b.delta_t
+        delta_t = b.delta_t
     else
         @assert a.delta_t ≈ b.delta_t "time steps should be equal"
+        delta_t = a.delta_t
         if bond_dim(a) > bond_dim(b)
             a, b = b, a
         end
@@ -119,7 +122,7 @@ function +(a::UniformPTMPO, b::UniformPTMPO)
     q = reshape(q, bond_dim(a) * bond_dim(b), a.s_dim^2, bond_dim(a) * bond_dim(b), a.s_dim^2)
     @tensoropt v_l[n, m] := (a.v_l[:])[n] * (b.v_l[:])[m]
     @tensoropt v_r[n, m] := a.v_r[n] * b.v_r[m]
-    return UniformPTMPO(a.s_dim, a.delta_t, q, v_r[:], transpose(v_l[:]))
+    return UniformPTMPO(a.s_dim, delta_t, q, v_r[:], transpose(v_l[:]))
 end
 
 

@@ -326,7 +326,7 @@ With the default `auto_nc = true`, two operators with a 1 × 1 or 3 × 3 correla
 ```
 
 ## B24: `+` returns the smaller time step when it combines Δt with 2Δt (major)
-Found in T21 (`test(T21): two independent baths`; K8 of `test_plan.md`). Status: open, issue #10; the fix below is proposed, not applied.
+Found in T21 (`test(T21): two independent baths`; K8 of `test_plan.md`). Status: fixed after T21 (`fix(B24): ...`), agreed with a maintainer; [issue #10](https://github.com/uniformTEMPO/UniformTEMPO.jl/issues/10) closed with the fix.
 
 **Problem.** `+` accepts two tensors whose time steps differ by a factor of two (`src/uniform_process_tensors.jl:108`). The tensor with the smaller step then acts once on each side of the other, so the result spans the larger step, but it is returned with the smaller one (`:122`):
 ```julia
@@ -337,7 +337,7 @@ Found in T21 (`test(T21): two independent baths`; K8 of `test_plan.md`). Status:
 ```
 `evolve` and `include_system_hamiltonian` then apply `h_s` over half of each step. On the two-bath example of T21 (σx bath at Δt = 0.05, σz bath at 0.1, `h_s = 0.2σz + 0.4σy`), the Bloch vector is off by 0.32 against the exact two-pseudomode solution; with `delta_t = 0.1` the error is 6.3e-4, the Trotter error at Δt = 0.1. The docstring does not mention the 2Δt case.
 
-**Fix (proposed).**
+**Fix.**
 ```julia
     if b.delta_t ≈ 2 * a.delta_t
         aq_half = a.q # a acts for one step on each side of b: the result spans b.delta_t
@@ -352,4 +352,4 @@ Found in T21 (`test(T21): two independent baths`; K8 of `test_plan.md`). Status:
 ```
 plus one docstring sentence: the time steps must be equal, or one twice the other, and the result then has the larger step.
 
-**Test.** T21(d) marks the time step (both orders) and the dynamics against the exact solution as `@test_broken`; they turn into `@test` with the fix.
+**Test.** T21(d) checks the time step of the result in both orders and its dynamics against the exact two-pseudomode solution (error 6.3e-4 ≤ 0.1·Δt²); these were `@test_broken` until the fix.

@@ -338,7 +338,7 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
   - (a) `pt1 + pt2`: bond dimension is the product; error ≤ 0.1·Δt² (observed 0.0626·Δt²); ratio in [3.9, 4.1] (observed 4.004); Richardson residual ≤ e(Δt/2)/10 (observed 1/58).
   - (b) `uniTEMPO([σx, σz], Δt, diag(α, α), tol)`: error ≤ 0.1·Δt² (observed 0.0625–0.0626·Δt²); ratio in [3.9, 4.1] (observed 4.006; 3.762 at tol 1e-10). No Richardson check: the remainder is 1/5 of e(Δt/2) at tol 1e-12 (compression at the internal half step).
   - (c) `truncate` on the docs example (tol 1e-8, Δt = 0.05, bond 100): bond falls (12 and 25), change ≤ 100·√tol (observed 23 and 54·√tol for cuts at 1e-6 and 1e-8; 23–138·√tol over cuts 1e-5 to 1e-13, not monotone), and it shrinks from 1e-6 to 1e-8. The plan's "within the truncation tolerance" does not hold: see B13 (update in T21).
-  - (d) `+` with steps 0.05 and 0.075 throws "time steps should be equal"; with 0.05 and 0.1 the result should have `delta_t = 0.1` and match the reference: `@test_broken` (B24, issue #10).
+  - (d) `+` with steps 0.05 and 0.075 throws "time steps should be equal"; with 0.05 and 0.1 the result has `delta_t = 0.1` in both orders and matches the reference (6.3e-4 ≤ 0.1·Δt²). Was `@test_broken` until the fix of B24 (issue #10).
 - Tolerance: Trotter O(Δt²).
 - Runtime: 83 s standalone, about 51 s in the suite (mostly the two multi-operator builds at tol 1e-12, ~33 s). Kept; listed in §10 for the final pass.
 
@@ -471,7 +471,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 |---|---|---|---|---|
 | K1 | *Confirmed.* `four_point_correlations_fourier` asserts `size(h_s)`, but `h_s` defaults to `nothing`. Calls without `h_s` fail with `MethodError`, including `three_point_…`, which delegates to it. | `uniform_process_tensors.jl:774` | Check the shape only when `h_s` is given. | T20 |
 | K7 | *Confirmed.* The exported `truncate` clashes with `Base.truncate`: after `using UniformTEMPO`, `truncate` is an `UndefVarError` in user code, and `Base.truncate` is hidden as well. | `UniformTEMPO.jl:21` | Add a method to `Base.truncate` (works unqualified; `UniformTEMPO.truncate` keeps working), or stop exporting it. **Decided (T07):** no longer exported (B12). | T07 (done) |
-| K8 | *Confirmed; B24, issue #10 (open, fix proposed); T21(d) `@test_broken`.* `+` with time steps Δt and 2Δt returns `delta_t = Δt`, while the combined propagator spans 2Δt (probe: 0.1 + 0.2 gives 0.1). `include_system_hamiltonian` and `evolve` then use the wrong step. | `uniform_process_tensors.jl:122` | Return `b.delta_t` in the 2Δt branch. | T21 |
+| K8 | *Confirmed; B24, fixed after T21 (issue #10 closed); checked in T21(d).* `+` with time steps Δt and 2Δt returns `delta_t = Δt`, while the combined propagator spans 2Δt (probe: 0.1 + 0.2 gives 0.1). `include_system_hamiltonian` and `evolve` then use the wrong step. | `uniform_process_tensors.jl:122` | Return `b.delta_t` in the 2Δt branch. | T21 |
 | K9 | *Confirmed.* `uniTEMPO(...; ftype = Float32)` cannot finish: `get_boundaries_uniTEMPO` dispatches to `EigsolveGeneric()`, which has no method. | `unitempo_base.jl:177`, `UniformTEMPO.jl:18` | Add the missing method, using KrylovKit, which works for any number type. | T13 (open: B19, issue #8) |
 | K10 | *Confirmed.* `degeneracy_filter` throws `InexactError` when all values are zero, so `uniTEMPO` crashes for a coupling operator proportional to the identity, or zero. | `unitempo_base.jl:151` | Handle the all-zero input explicitly. | T13 (done: B20) |
 
@@ -592,4 +592,3 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 To check once every planned test is written, before the pull request.
 
 - **Runtime of T21.** 83 s standalone, about 51 s in the suite (full suite about 166 s after T21). Most of it is the two multi-operator builds of T21(b) at tol = 1e-12 (~33 s). Kept at 1e-12 on purpose (user's decision at T21): at 1e-11 the Δt ratio drops to 3.88 (band [3.7, 4.3] needed) and the test is about 14 s faster. Revisit together with the total suite runtime.
-- **Open `@test_broken`.** T21(d), three checks for B24 (issue #10): turn into `@test` when the fix lands.
