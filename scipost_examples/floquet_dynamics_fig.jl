@@ -6,13 +6,14 @@ s_x = [0 1; 1 0];
 e_d = w_d = 1;
 T = 2π / w_d;
 h_s(t) = s_z + e_d * cos(t * w_d) * s_z;
+s_op = s_x;
 
 w_c = 1;
 eta = 0.1;
 bcf(t) = eta * (w_c / (1 + im * w_c * t))^2;
 
 dt = T / 60;
-pt = uniTEMPO(s_x, dt, bcf, 1e-7); 
+pt = uniTEMPO(s_op, dt, bcf, 1e-7); 
 ptf = floquet_process_tensor(pt, h_s, T);
 x_f = steadystate(ptf, return_full=true);
 

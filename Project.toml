@@ -14,6 +14,7 @@ OMEinsum = "ebe7aa44-baf0-506c-a96f-8464559b3922"
 OrdinaryDiffEq = "1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"
 Plots = "91a5bcdd-55d7-5caf-9e0b-520d859cae80"
 ProgressMeter = "92933f4c-e287-5a05-a399-4b506db050ca"
+SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 TensorOperations = "6aa20fa7-93e2-5fca-9bc0-fbd0db3c71a2"
 
 [weakdeps]
@@ -28,3 +29,4 @@ CairoMakie = "0.15.17"
 LaTeXStrings = "1.4.1"
 OrdinaryDiffEq = "7.8.1"
 Plots = "1.41.10"
+SpecialFunctions = "2.9.2"
