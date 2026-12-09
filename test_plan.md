@@ -407,16 +407,18 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Running: ITensors is a weak dependency, installed only by the test target. The file runs under `Pkg.test()`, or on its own in an environment that has ITensors; `test/runtests.jl` skips it with a note when ITensors cannot be loaded (D3, decided at T26).
 - Runtime: about 31 s standalone (loading ITensors).
 
-**T27: OrdinaryDiffEq backend for `local_channel`** *(Unit)*
-- Covers: the `LocalChannelODE` backend.
-- Setup: trivial process tensor; non-commuting `h(t) = σz + cos(2t) σx`.
-- Reference: a fine-step product of exponentials, converged in its step size, in plain linear algebra.
+**T27: OrdinaryDiffEq backend for `local_channel`** *(Unit; done: `test/extensions/t27_ode_backend.jl`)*
+- Covers: the `LocalChannelODE` backend (K2, K12).
+- Setup: trivial process tensor; a qubit driven by a rotating field, `h(t) = (ω0/2)σz + (Ω/2)(cos(ωt)σx + sin(ωt)σy)` with ω0 = 2, Ω = 1, ω = 1.5 (non-commuting at different times); seeded random ρ₀; t = 5, Δt ∈ {0.2, 0.1, 0.05}. (Changed before writing from `σz + cos(2t)σx` with a fine-step reference, which has no closed form.)
+- Reference: closed form in the rotating frame, `U(t) = exp(−iωtσz/2) exp(−i[(ω0 − ω)σz + Ωσx]t/2)` (agrees with a fine midpoint product to 3e-9); for one channel with a constant H, `conj(W) ⊗ W` with `W = exp(−iHΔt)`.
 - Checks:
-  - Loading the extension switches `local_channel_default_backend` to `LocalChannelODE`.
-  - `evolve` with this backend matches the reference within the ODE solver tolerance.
-  - The basic backend shows its O(Δt²) error against the same reference.
-- Tolerance: the ODE solver tolerance (`Tsit5` defaults).
-- Needs `OrdinaryDiffEq` as a test dependency. Runs in its own Julia process (decision D3).
+  - (a) Loading OrdinaryDiffEq switches `local_channel_default_backend` from `LocalChannelBasic` to `LocalChannelODE`.
+  - (b) One ODE channel with a constant H equals `conj(W) ⊗ W`.
+  - (c) `evolve` with the ODE backend matches the closed form at every step; the basic backend shows second order, error ratio 3.8–4.2 per halving of Δt.
+  - (d) The backend found before loading is restored in a `finally`, and is `LocalChannelBasic` afterwards.
+- Tolerance: Tsit5 default abstol 1e-6 for (b) and (c) (observed 3e-8 and ≤ 1.3e-9 over 2000 random ρ₀); ratio band from the O(Δt²) relative correction (observed 3.986–4.003 over 2000 random ρ₀).
+- Running: like T26, under `Pkg.test()`, or on its own in an environment with OrdinaryDiffEq; `test/runtests.jl` skips it with a note otherwise. Runs last in the suite and restores the backend at its end (decision D3).
+- Runtime: about 11 s standalone (7 s in the testset).
 
 ## 5. Coverage map of exported functions
 
@@ -489,7 +491,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 | K5 | `Pkg.test()` fails: `Project.toml` declares no test dependencies. Confirmed; fixed in T01 (B04). | `Project.toml` | T01 (D2) |
 | K6 | `examples/spin_boson_fdt.jl` evaluates the FDT at −ω; the convention derived in T23 suggests +ω. | example | T23 |
 | K11 | `compute_η` uses an absolute `hcubature` tolerance of 1e-7, while η scales with Δt². Confirmed in T01 for the diagonal tile η₁ only (relative error 2.4e-3 at Δt = 0.01); the square tiles are accurate to about 1e-14. Issue #3 (B03); fixed on 2026-12-08 (η₁ as a 1D integral, reltol 1e-10), the issue stays open for review. | `unitempo_base.jl:36–37` | T01 |
-| K12 | The ODE backend uses the `Tsit5` default tolerances (reltol 1e-3), which may be less accurate than the midpoint rule it replaces. | `ext/UniTEMPOOrdinaryDiffEqExt.jl:15` | T27 |
+| K12 | *Not confirmed in T27: the ODE backend beats the midpoint rule by orders of magnitude at every drive tried (1e-9 against 2e-3 at Δt = 0.2, ω = 1.5; 1.7e-5 against 1.0 at ω = 60). Its error grows with the drive frequency because the tolerances stay at the Tsit5 defaults, which users cannot set; no bug.* The ODE backend uses the `Tsit5` default tolerances (reltol 1e-3), which may be less accurate than the midpoint rule it replaces. | `ext/UniTEMPOOrdinaryDiffEqExt.jl:15` | T27 |
 | K13 | `docs/src/troubleshooting.md` says the Trotter error is linear without OrdinaryDiffEq; the midpoint rule in `local_channel` should give second order. Confirmed in T04 for the bath-free case (ratio 4.00), which also contradicts `troubleshooting.md:5` ("quadratic"). Logged as B07, open: fixed on the docs branch (8.6). | `docs/src/troubleshooting.md:29` | T04 |
 | K14 | *Confirmed: B29 (open, issue #13), T26(a) `@test_broken`; no warning when ITensors is loaded in a script, but precompiling a package that uses both fails to load the extension.* The ITensors extension `@eval`s a constant and an export into `UniformTEMPO` from its `__init__`; check for warnings and precompilation problems. | `ext/UniTEMPOITensorsExt.jl:36–41` | T26 |
 | K15 | Hermiticity is checked with exact equality `s' == s`, so a numerically Hermitian matrix such as `exp(iH) s exp(−iH)` is rejected. Confirmed in T12 and logged as B18: the exact check is kept and `Hermitian(s)` is documented; the criterion is open in issue #7. | `unitempo_base.jl:300, 409, 596` | T12 (done) |
@@ -589,7 +591,7 @@ Second scan on 2026-12-07, after the cleanup commit (B01): do similar functions 
 |---|---|---|
 | D1 | Shared exact-reference helpers: one file, `test/exact_references.jl`, with small documented functions. This is an exception to the "no helpers" rule. Created in T02 with `annihilation` (not `bdestroy`, which would clash with the top-level `bdestroy` of `test_uniform_process_tensors.jl`), `superoperator`, `lindbladian`, `ptrace_bath`, `random_density_matrix` and `random_hermitian`. Later tests add what they need, for example `exact_steadystate`. Test files include it through a guard, `isdefined(@__MODULE__, :lindbladian) \|\| include(…)`, because a second `include` prints method-overwrite warnings under `Pkg.test()`. | **accepted** |
 | D2 | Test dependencies: add `[extras]` and `[targets]` to `Project.toml` with `Test`, `Random`, `SpecialFunctions`, `ITensors` and `OrdinaryDiffEq`, together with T01. This also fixes K5. | **accepted** |
-| D3 | Isolating the extension tests (K2): a separate `julia` process, or running them last and restoring the backend afterwards. The lean is the second. **Running, decided at T26:** the extension tests need their weak dependencies, which only the test target installs, so they run under `Pkg.test()`; `test/runtests.jl` skips them with a note when the package cannot be loaded (no global installs, the package stays light). | running decided; backend isolation (K2) open for T27 |
+| D3 | Isolating the extension tests (K2): a separate `julia` process, or running them last and restoring the backend afterwards. The lean is the second. **Running, decided at T26:** the extension tests need their weak dependencies, which only the test target installs, so they run under `Pkg.test()`; `test/runtests.jl` skips them with a note when the package cannot be loaded (no global installs, the package stays light). **Backend, decided before T27:** T27 runs last and restores `local_channel_default_backend` at its end (no separate process). | **accepted** |
 | D4 | File layout, revised 2026-12-07: one file per test ID, one folder per source area, all listed explicitly in `test/runtests.jl` (which fixes the order; the extensions run last, see D3). Each file is a plain `@testset` with its own `using` lines, so it also runs on its own. Folders: `test/unitempo/` (T01, T12–T14), `test/process_tensors/` (T02–T11, T25), `test/physics_benchmarks/` (T15–T24; "benchmark" in Julia usually means timing), `test/extensions/` (T26–T27). Files are named `tNN_<short_name>.jl`, e.g. `test/unitempo/t01_compute_eta.jl`. The pre-existing files `test_unitempo.jl`, `test_uniform_process_tensors.jl` and `test_uniform_MPS.jl` stay as they are. `@safetestset` (SafeTestsets.jl, one module per file) was considered and set aside for now. | **accepted** |
 | D5 | Multi-time correlations (also C10–C14 in section 8.8), in time and in frequency (`two_point_correlations`, `two_point_correlations_fourier`, `two_point_correlations_fourier_schur`, `susceptibility`, `three_point_correlations_fourier`, `four_point_correlations_fourier`): unify their notation and possibly implement a general multi-time correlation function. Known points: the docstrings mix absolute times and time intervals (`⟨o_4(t)o_3(τ+T)o_2(τ)o_1(0)⟩`, while the transforms run over the intervals between operators); the three-point function names its second frequency `ω_23`, the four-point one `ω_34`; the two-point functions accept plain operators, the three- and four-point ones only superoperators; there is no time-domain three- or four-point function. | open, settle before T18 |
 

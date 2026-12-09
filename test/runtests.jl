@@ -55,4 +55,11 @@ end
     else
         include("extensions/t26_itensors_export.jl")
     end
+    # T27 loads OrdinaryDiffEq, which switches the local_channel backend for the session (K2): it runs last and
+    # restores the backend at its end (D3).
+    if Base.find_package("OrdinaryDiffEq") === nothing
+        @info "OrdinaryDiffEq is not available: T27 skipped. Run `Pkg.test()` to include the extension tests."
+    else
+        include("extensions/t27_ode_backend.jl")
+    end
 end
