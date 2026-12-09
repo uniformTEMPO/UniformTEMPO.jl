@@ -317,12 +317,13 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Tolerance: Trotter O(Δt²).
 - Runtime: about 40 s standalone.
 
-**T19: Two-point Fourier correlations and susceptibility against the exact resolvent** *(Benchmark)*
+**T19: Two-point Fourier correlations and susceptibility against the exact resolvent** *(Benchmark; done: `test/physics_benchmarks/t19_fourier_correlations.jl`)*
 - Covers: `two_point_correlations_fourier` in its stationary and transient forms, and `susceptibility`.
-- Setup: the T16 model; 50 frequencies in [−5, 5], excluding 0.
-- Reference: the formulas for `C(ω)` and `χ(ω)` in section 3.
-- Checks: agreement with the reference, with Δt ratio in [3, 5].
+- Setup: the T16 model (tol 1e-13, Δt ∈ {0.1, 0.05}); `o₁ = σx`, `o₂ = σz` for C(ω), `o₁ = o₂ = σx` for χ(ω); 50 frequencies in [−5, 5] (0 not on the grid, smallest |ω| = 0.10).
+- Reference: the formulas for `C(ω)` and `χ(ω)` in section 3 (N_b = 12, 6e-14 from N_b = 14).
+- Checks: error ≤ 0.4·Δt² (observed 0.207, 0.116, 0.210·Δt², max |C| ≈ 2.5), Δt ratio in [3.9, 4.1] (observed 3.995–4.004; tightened from [3, 5] as in T16).
 - Tolerance: Trotter O(Δt²); the package's generator `log(q)/Δt` differs from `𝓛` at that order.
+- Runtime: about 23 s standalone.
 
 **T20: Three- and four-point Fourier correlations against the exact resolvent** *(Benchmark; mirrors `examples/multi_time_correlations_fourier.jl`)*
 - Covers: `three_point_correlations_fourier` and `four_point_correlations_fourier`, transient and stationary.
