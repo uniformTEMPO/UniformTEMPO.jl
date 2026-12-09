@@ -546,6 +546,7 @@ Full scan of `src/`, `ext/`, `test/` and `Project.toml` on 2026-12-07, at commit
 - `examples/` typos: copuling, psuedomode; the sign question in K6.
 - `docs/src/examples/process_tensors.md:39` writes `t_2 - t_2` where `examples/process_tensors.jl` has `t_2 - t_1`.
 - `docs/src/advanced.md:44` calls `truncate(pt, 1e-8)` unqualified, which fails after `using UniformTEMPO` (K7); since B12 it must read `UniformTEMPO.truncate(pt, 1e-8)`.
+- Installation (B28): recommend the latest Julia patch release that contains the fix of LinearAlgebra.jl #1803 (matrix `log` wrong at random for matrices larger than 64 × 64; affects `combine_no_trotter` and `two_point_correlations_fourier_schur`). Backports were listed for the 1.10, 1.13 and 1.14 lines, none for 1.11 or 1.12 (1.11.7 and 1.12.0 affected here). Check which release first includes it before writing the version (decided 2026-12-09; installing 1.13.4 to verify was deferred).
 
 ### 8.7 How these are fixed
 

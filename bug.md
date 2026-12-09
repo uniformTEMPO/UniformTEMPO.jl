@@ -404,10 +404,12 @@ Rounding puts a floor under that measure which grows with the bond dimension χ.
 **Test.** T24 compares `triangular_combine` with `truncate` on the docs example (χ = 100) instead of the χ = 676 tensor.
 
 ## B28: Julia's matrix `log` returns wrong results at random for matrices larger than 64 × 64 (major, external)
-Found in T24 (`test(T24): triangular_combine and combine_no_trotter`). Status: open, outside the package; no change to `src/`.
+Found in T24 (`test(T24): triangular_combine and combine_no_trotter`). Status: open, outside the package, tracked upstream in LinearAlgebra.jl #1803 (no issue here, user's decision); no change to `src/`.
 
-**Problem.** In Julia 1.11.7, `log(Q)` of a dense complex matrix larger than 64 × 64 goes through the blocked square root `_sqrt_quasitriu!` (`stdlib/v1.11/LinearAlgebra/src/triangular.jl:2458`), which reads entries below the diagonal of a copy that are never initialised. On a 76 × 76 `uniTEMPO` tensor matrix (`reshape(pt.q, χ * s_dim², :)`, χ = 19) 1–3 % of the calls return a wrong logarithm, with relative error ‖exp(log Q) − Q‖/‖Q‖ = 0.41, with 16 BLAS threads or one; `sqrt(Q)` and `Q^0.5` (used by `+` and `^`) are not affected. Fixed upstream in [LinearAlgebra.jl #1803](https://github.com/JuliaLang/LinearAlgebra.jl/pull/1803) (merged 2026-10-27; backports to the 1.13 and 1.14 lines, and to 1.10 in [julia #64373](https://github.com/JuliaLang/julia/pull/64373), which reports the same 0.41 for dense matrices larger than 64 on 1.10.10); no 1.11 or 1.12 backport was listed.
+**Problem.** In Julia 1.11.7 (and 1.12.0: 2 of 300 calls), `log(Q)` of a dense complex matrix larger than 64 × 64 goes through the blocked square root `_sqrt_quasitriu!` (`stdlib/v1.11/LinearAlgebra/src/triangular.jl:2458`), which reads entries below the diagonal of a copy that are never initialised. On a 76 × 76 `uniTEMPO` tensor matrix (`reshape(pt.q, χ * s_dim², :)`, χ = 19) 1–3 % of the calls return a wrong logarithm, with relative error ‖exp(log Q) − Q‖/‖Q‖ = 0.41, with 16 BLAS threads or one; `sqrt(Q)` and `Q^0.5` (used by `+` and `^`) are not affected. Fixed upstream in [LinearAlgebra.jl #1803](https://github.com/JuliaLang/LinearAlgebra.jl/pull/1803) (merged 2026-10-27; backports to the 1.13 and 1.14 lines, and to 1.10 in [julia #64373](https://github.com/JuliaLang/julia/pull/64373), which reports the same 0.41 for dense matrices larger than 64 on 1.10.10); no 1.11 or 1.12 backport was listed.
 
 **Affected in the package.** The two functions that take a matrix logarithm of `q`: `combine_no_trotter` (`src/uniform_process_tensors.jl:139–140`) and `two_point_correlations_fourier_schur` (`:696`), whenever χ·s_dim² > 64. The docs CI runs Julia 1.10.
 
 **Test.** T24(b) keeps its `uniTEMPO` check at χ·s_dim² = 56. T25 (`two_point_correlations_fourier_schur`) will need the same care.
+
+**Docs.** The installation notes should recommend a Julia release that includes the fix (`test_plan.md` §8.6).
