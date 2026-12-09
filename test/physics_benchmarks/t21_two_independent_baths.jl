@@ -73,9 +73,9 @@ isdefined(@__MODULE__, :lindbladian) || include(joinpath(@__DIR__, "..", "exact_
     @test residual <= errors_plus[2] / 10
 
     # (c) `truncate` on the docs example: tol = 1e-8, Δt = 0.05, bond dimension 10 × 10 = 100. The cut changes the
-    # dynamics far more than its tol (B13, issue #4): observed 2.3e-2 and 5.4e-3 for a cut at 1e-6 and 1e-8, that is
-    # 23 and 54·√tol, falling like tol^0.3. Checks: the bond dimension falls, the change is at most 100·√tol, and it
-    # shrinks with the cut.
+    # dynamics far more than its tol (B13, issue #4): 23–138·√tol for cuts from 1e-5 to 1e-13, and not monotone in the
+    # cut. Here 2.3e-2 and 5.4e-3 (23 and 54·√tol) for the cuts at 1e-6 and 1e-8. Checks: the bond dimension falls,
+    # the change is at most 100·√tol, and it shrinks from the cut at 1e-6 to the cut at 1e-8.
     pt_docs = uniTEMPO(σx, δ, α, 1e-8) + uniTEMPO(σz, δ, α, 1e-8)
     N = round(Int, t_max / δ)
     r_full = bloch.(evolve(pt_docs, ρ0, N; h_s=h_s))

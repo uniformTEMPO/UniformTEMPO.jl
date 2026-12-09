@@ -337,7 +337,7 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Checks:
   - (a) `pt1 + pt2`: bond dimension is the product; error ≤ 0.1·Δt² (observed 0.0626·Δt²); ratio in [3.9, 4.1] (observed 4.004); Richardson residual ≤ e(Δt/2)/10 (observed 1/58).
   - (b) `uniTEMPO([σx, σz], Δt, diag(α, α), tol)`: error ≤ 0.1·Δt² (observed 0.0625–0.0626·Δt²); ratio in [3.9, 4.1] (observed 4.006; 3.762 at tol 1e-10). No Richardson check: the remainder is 1/5 of e(Δt/2) at tol 1e-12 (compression at the internal half step).
-  - (c) `truncate` on the docs example (tol 1e-8, Δt = 0.05, bond 100): bond falls (12 and 25), change ≤ 100·√tol (observed 23 and 54·√tol for cuts at 1e-6 and 1e-8), and it shrinks with the cut. The plan's "within the truncation tolerance" does not hold: see B13 (update in T21).
+  - (c) `truncate` on the docs example (tol 1e-8, Δt = 0.05, bond 100): bond falls (12 and 25), change ≤ 100·√tol (observed 23 and 54·√tol for cuts at 1e-6 and 1e-8; 23–138·√tol over cuts 1e-5 to 1e-13, not monotone), and it shrinks from 1e-6 to 1e-8. The plan's "within the truncation tolerance" does not hold: see B13 (update in T21).
   - (d) `+` with steps 0.05 and 0.075 throws "time steps should be equal"; with 0.05 and 0.1 the result should have `delta_t = 0.1` and match the reference: `@test_broken` (B24, issue #10).
 - Tolerance: Trotter O(Δt²).
 - Runtime: 83 s standalone, about 51 s in the suite (mostly the two multi-operator builds at tol 1e-12, ~33 s). Kept; listed in §10 for the final pass.

@@ -210,7 +210,7 @@ Found in T07 (`test(T07): truncate`). Status: docstring fixed in T07; whether th
 ```
 T07 checks only that the error shrinks as `tol` shrinks.
 
-**Update (T21).** On the two-bath example of the docs (`docs/src/advanced.md`, bond dimension 10 × 10 = 100), the Bloch vector under `h_s = 0.2σz + 0.4σy` changes by 2.3e-2, 5.4e-3 and 1.4e-3 for a cut at `tol` = 1e-6, 1e-8 and 1e-10: 23, 54 and 138·√`tol`, falling only like `tol`^0.3. Even the cut at 1e-10 changes the dynamics by more than the Trotter error at Δt = 0.05 (4.9e-4). T21 bounds the change by 100·√`tol` and checks that it shrinks with the cut.
+**Update (T21).** On the two-bath example of the docs (`docs/src/advanced.md`, bond dimension 10 × 10 = 100), the Bloch vector under `h_s = 0.2σz + 0.4σy` changes by 23–138·√`tol` for cuts at `tol` = 1e-5 … 1e-13 (0.12 at 1e-5, 5.4e-3 at 1e-8, 2.1e-5 at 1e-13): the slope is √`tol`, the prefactor is larger than above, and the change is not monotone in the cut (1.1e-3 at 1e-9, 1.4e-3 at 1e-10). Every cut down to 1e-10 changes the dynamics by more than the error of the uncut tensor against the exact solution (4.9e-4). T21 bounds the change by 100·√`tol` at cuts 1e-6 and 1e-8 and checks that it shrinks between them. Posted on issue #4.
 
 ## B14: The canonical form does not converge on a tensor with an unreachable block (minor)
 Found in T07 (`test(T07): truncate`). Status: open, for discussion in issue #5; no change to `src/`.
