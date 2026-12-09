@@ -42,4 +42,5 @@ end
     include("physics_benchmarks/t15_pure_dephasing.jl")
     include("physics_benchmarks/t16_spin_boson_lorentzian.jl")
     include("physics_benchmarks/t17_steadystate_pseudomode.jl")
+    include("physics_benchmarks/t22_jaynes_cummings_thermal.jl")
 end

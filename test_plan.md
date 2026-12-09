@@ -344,10 +344,10 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
   - Unequal time steps raise an assertion error.
 - Tolerance: Trotter O(Δt²).
 
-**T22: Jaynes–Cummings model with a thermal mode** *(Benchmark; mirrors `examples/jaynes_cummings.jl`)*
+**T22: Jaynes–Cummings model with a thermal mode** *(Benchmark; mirrors `examples/jaynes_cummings.jl`; done: `test/physics_benchmarks/t22_jaynes_cummings_thermal.jl`)*
 - Covers: multi-operator `uniTEMPO` with correlated, non-commuting coupling operators and a matrix-valued BCF.
 - Setup:
-  - γ = 2, Ω = 2, g = 1, n̄ = 0.25, `h_s = 0.5σx`, t = 5.
+  - γ = 2, Ω = 2, g = 1, n̄ = 0.25, `h_s = 0.5σx`, `ρ₀ = |+⟩⟨+|`, t ≤ 5, tol = 1e-12, Δt ∈ {0.1, 0.05}.
   - BCF matrix, with `s₁ = σx` and `s₂ = σy`:
 
         α₀(t) = g²(1+n̄) e^{−γ|t|−iΩt} + g² n̄ e^{−γ|t|+iΩt}
@@ -357,9 +357,10 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Reference:
   - Exact model `H = g(σ₋⊗a† + σ₊⊗a) + Ω a†a + h_s`.
   - Jump operators `L₁ = √(2γ(1+n̄)) a` and `L₂ = √(2γn̄) a†`.
-  - Mode initially thermal with mean occupation n̄, using Nb ≈ 15 (to be checked).
-- Checks: Bloch vector agreement, with Δt ratio in [3, 5].
+  - Mode initially thermal with mean occupation n̄. Checked: N_b = 20 (differs from N_b = 25 by 1.4e-12; N_b = 15 by 3e-9, N_b = 10 by 4e-6).
+- Checks: (a) maximum Bloch-vector error ≤ 0.1·Δt² (observed 0.0678 and 0.0698·Δt²); (b) Δt ratio in [3.7, 4.3] (observed 3.885, stable for tol 1e-11 to 1e-13: a Δt⁴ term of about −0.27·Δt⁴ lowers it); (c) Richardson residual ≤ e(Δt/2)/10 (observed 1/21); (d) |tr ρ(n) − 1| ≤ 1e3·n·tol (K20; observed 4 and 7·tol per step); (e) eigenvalues ≥ −1e-10 (observed ≥ 9e-4 for t > 0).
 - Tolerance: Trotter O(Δt²).
+- Runtime: 34 s standalone; a few seconds in the suite.
 
 **T23: Fluctuation–dissipation theorem for a thermal Ohmic bath** *(Benchmark; mirrors `examples/spin_boson_fdt.jl`)*
 - Covers: `susceptibility` and `two_point_correlations_fourier` in thermal equilibrium.
