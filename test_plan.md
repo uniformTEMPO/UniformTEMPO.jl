@@ -307,14 +307,15 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 
 > **T18–T20, T23 and T25 wait for decision D5** (notation of the multi-time correlation functions, and possibly a general multi-time correlation function). Their setup and checks below may change once D5 is settled.
 
-**T18: Two-time correlations against the quantum regression theorem** *(Benchmark)*
-- Covers: `two_point_correlations` in its transient and stationary forms, with constant and time-dependent `h_s`, and with operators given as superoperators.
-- Setup: the T16 model; `o₁ = σx`, `o₂ = σz`; also a right-acting `o₁` passed as a superoperator.
-- Reference: the exact two-time formula in section 3, transient and stationary.
+**T18: Two-time correlations against the quantum regression theorem** *(Benchmark; done: `test/physics_benchmarks/t18_two_time_correlations.jl`)*
+- Covers: `two_point_correlations` in its transient and stationary forms, with constant and time-dependent `h_s`, and with an operator given as a superoperator.
+- Setup: the T16 model (tol 1e-13, Δt ∈ {0.1, 0.05}); `o₁ = σx` at s = 2, `o₂ = σz`, t ≤ 10; a right-acting `o₁ = σ⁻` as a superoperator (with a Hermitian `o₁` the right-acting result is the complex conjugate of the left-acting one); `h_s(t) = h_s + 0.3 sin(1.5t) σz`.
+- Reference: the exact two-time formula in section 3 on the pseudomode (N_b = 12, 1.6e-14 from N_b = 14), transient and stationary; for the time-dependent `h_s`, RK4 on the joint Lindblad equation at step 1e-3 (5.5e-13 from step 2e-3).
 - Checks:
-  - Agreement with the reference, with Δt ratio in [3, 5].
-  - The function form of `h_s` gives the same result as the constant form.
+  - (a)–(d) error ≤ 0.1·Δt² (observed 0.044, 0.032, 0.043, 0.055·Δt²), Δt ratio in [3.9, 4.1] (observed 3.992–4.002; tightened from [3, 5] as in T16).
+  - (e) The function form of `h_s` gives the constant form to 1e-12 (observed 9e-15).
 - Tolerance: Trotter O(Δt²).
+- Runtime: about 40 s standalone.
 
 **T19: Two-point Fourier correlations and susceptibility against the exact resolvent** *(Benchmark)*
 - Covers: `two_point_correlations_fourier` in its stationary and transient forms, and `susceptibility`.
