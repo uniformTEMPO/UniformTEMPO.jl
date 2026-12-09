@@ -46,3 +46,13 @@ end
     include("physics_benchmarks/t22_jaynes_cummings_thermal.jl")
     include("physics_benchmarks/t24_combine_variants.jl")
 end
+
+# Extension tests (decided at T26): they need the weak dependencies, which the test target installs, so they run under
+# `Pkg.test()`. With `julia --project=. test/runtests.jl` they are skipped when the package cannot be loaded.
+@testset "extensions" begin
+    if Base.find_package("ITensors") === nothing
+        @info "ITensors is not available: T26 skipped. Run `Pkg.test()` to include the extension tests."
+    else
+        include("extensions/t26_itensors_export.jl")
+    end
+end

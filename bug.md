@@ -413,3 +413,30 @@ Found in T24 (`test(T24): triangular_combine and combine_no_trotter`). Status: o
 **Test.** T24(b) keeps its `uniTEMPO` check at χ·s_dim² = 56. T25 (`two_point_correlations_fourier_schur`) will need the same care.
 
 **Docs.** The installation notes should recommend a Julia release that includes the fix (`test_plan.md` §8.6).
+
+## B29: The ITensors extension `@eval`s into UniformTEMPO from `__init__`, breaking downstream precompilation (minor)
+Found in T26 (`test(T26): ITensors export`; K14 of `test_plan.md`). Status: open, [issue #13](https://github.com/uniformTEMPO/UniformTEMPO.jl/issues/13); fix proposed, not applied (user's decision).
+
+**Problem.** `UniTEMPOITensorsExt.__init__` (`ext/UniTEMPOITensorsExt.jl:36–41`) evaluates `const UniformPTMPOITensor = …` and `export UniformPTMPOITensor` into `UniformTEMPO`:
+```julia
+function __init__()
+    @eval UniformTEMPO begin
+        const UniformPTMPOITensor = $(UniTEMPOITensorsExt.UniformPTMPOITensor)
+        export UniformPTMPOITensor
+    end
+end
+```
+When a package that uses both UniformTEMPO and ITensors is precompiled, `UniformTEMPO` is closed, and loading the extension fails with `InitError: Evaluation into the closed module UniformTEMPO breaks incremental compilation` (checked with a throwaway package in the scratchpad). Scripts and the REPL are not affected, and the downstream package works at run time.
+
+**Fix (proposed).** Define `struct UniformPTMPOITensor{T}` (fields `s_dim`, `delta_t`, `q`, `v_l`, `v_r`, `cmb::T`) and its export in `src/`; the extension builds it with `T = ITensor` and `__init__` is removed.
+
+**Test.** T26(a) marks `parentmodule(UniformTEMPO.UniformPTMPOITensor) === UniformTEMPO` as `@test_broken`.
+
+## B30: The `UniformPTMPOITensor` docstring converts to Hilbert space with `cmb` instead of `cmb'` (minor)
+Found in T26 (`test(T26): ITensors export`). Status: fixed in T26.
+
+**Problem.** The docstring (`ext/UniTEMPOITensorsExt.jl:12`) gave `q_hilbert_space = pt.q * pt.cmb * pt.cmb`. The second `cmb` contracts the `Site+` and `Site-` indices of the first and restores the Liouville index, so the result is `q` again; `examples/itensors_export.jl` uses `pt.cmb'`, which converts the primed output index.
+
+**Fix.** The docstring reads `pt.q * pt.cmb * pt.cmb'`, with a note on the prime.
+
+**Test.** T26(c) evolves five steps with `pti.q * pti.cmb * pti.cmb'` against `evolve`.

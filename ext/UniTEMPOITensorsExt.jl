@@ -9,7 +9,7 @@ using LinearAlgebra
     UniformPTMPOITensor
 
 A struct representing a UniformPTMPO but with ITensors. System indices are in Liouville space by default via Julia's generic column-major ordering.
-To convert the Liouville index to a pair of site indices use the `cmb` tensor, i.e. `q_hilbert_space = pt.q * pt.cmb * pt.cmb`.
+To convert the Liouville index to a pair of site indices use the `cmb` tensor, i.e. `q_hilbert_space = pt.q * pt.cmb * pt.cmb'` (the primed `cmb'` converts the primed output index).
 """
 struct UniformPTMPOITensor
     s_dim::Int
