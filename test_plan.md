@@ -393,13 +393,13 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Tolerance: Trotter O(Δt²); rounding for the exact cases.
 - Runtime: about 52 s standalone, about 15 s more in the full suite (443 pass, 4 broken, ~171 s).
 
-**T25: `two_point_correlations_fourier_schur`** *(Unit)*
+**T25: `two_point_correlations_fourier_schur`** *(Unit; done: `test/process_tensors/t25_fourier_schur.jl`)*
 - Covers: `UniformTEMPO.two_point_correlations_fourier_schur`.
-- Setup: the T19 model; the full steady state from `steadystate(...; return_full = true)` as ρ₀.
-- Reference: `two_point_correlations_fourier` and the exact resolvent from T19. The Schur variant used e^{−iωt} until the D5 fix (B32); T25 checks it at +ω and −ω.
-- Checks: agreement with both.
-- Tolerance: floating point against the diagonalisation version; Trotter O(Δt²) against the exact resolvent.
-- Note (B28): the function takes a matrix `log` of `q`; Julia's `log` returns wrong results at random for matrices larger than 64 × 64 (Julia 1.11.7), so keep χ·s_dim² ≤ 64 or check `exp(log Q) ≈ Q`.
+- Setup: the T19 model at Δt = 0.1, 50 frequencies in [−5, 5] (both signs, B32); as ρ₀ the full steady state from `steadystate(...; return_full = true)` (the function has no stationary form) and a system state. (a) The exact pseudomode tensor `UniformPTMPO_from_GKSL` with N_b = 3 (χ·s_dim² = 36). (b) `uniTEMPO` at tol 1e-8 with `h_s` passed (χ·s_dim² = 60, asserted ≤ 64 for B28).
+- Reference: the exact resolvent of the same pseudomode (N_b = 3 for (a), N_b = 12 for (b)), and `two_point_correlations_fourier`.
+- Checks: (a) agreement with the exact resolvent and the diagonalisation version, rtol 1e-10 (observed 7e-13: log(q)/Δt is 𝓛 itself); (b) agreement with the diagonalisation version, rtol 1e-10 (observed 2e-12), and with the exact resolvent within the Trotter bound of T19, 0.4·Δt² (observed 0.204 and 0.135·Δt²). Only Δt = 0.1 in (b): at 0.05 and tol 1e-8 the compression error dominates (K19), and a tighter tol takes χ·s_dim² above 64 (B28).
+- Tolerance: floating point against the diagonalisation version and the exact pseudomode tensor; Trotter O(Δt²) against the exact resolvent.
+- Runtime: about 30 s standalone.
 
 ### P3: Extensions
 

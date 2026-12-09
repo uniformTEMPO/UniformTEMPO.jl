@@ -36,6 +36,7 @@ end
     include("process_tensors/t09_steadystate.jl")
     include("process_tensors/t10_process_tensor.jl")
     include("process_tensors/t11_floquet_process_tensor.jl")
+    include("process_tensors/t25_fourier_schur.jl")
 end
 
 @testset "physics_benchmarks" begin
