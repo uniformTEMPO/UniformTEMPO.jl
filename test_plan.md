@@ -366,18 +366,20 @@ Each entry lists: **Covers**, **Setup**, **Reference**, **Checks** and **Toleran
 - Tolerance: Trotter O(Δt²).
 - Runtime: 34 s standalone; a few seconds in the suite.
 
-**T23: Fluctuation–dissipation theorem for a thermal Ohmic bath** *(Benchmark; mirrors `examples/spin_boson_fdt.jl`)*
+**T23: Fluctuation–dissipation theorem for a thermal Ohmic bath** *(Benchmark; mirrors `examples/spin_boson_fdt.jl`; done: `test/physics_benchmarks/t23_fdt_ohmic.jl`; B35 open)*
 - Covers: `susceptibility` and `two_point_correlations_fourier` in thermal equilibrium.
 - Setup:
-  - `s = σx`, `h_s = σz`, β = 1.
-  - Ohmic BCF, as in the example, with a moderate cutoff:
+  - `s = σx`, `h_s = σz`, β = 1, tol = 1e-9, Δt ∈ {0.1, 0.05}.
+  - Ohmic BCF of the example (a = 0.2, ω_c = 5):
 
         α(t) = (a/π)Γ(s+1)(ω_c/(1+iω_c t))^{s+1} + (2a/(πβ^{s+1}))Γ(s+1) Re ζ(s+1, (1+βω_c+iω_c t)/(βω_c))
 
-- Reference: the exact relation `2 Re C(ω) = 2(n_B(ω) + 1) Im χ(ω)`, with `n_B = 1/(e^{βω} − 1)`, in the package's `e^{+iωt}` convention. This relation is derived here; the test re-derives it in a comment. The example evaluates at −ω; if the two disagree, that is a finding.
-- Checks: the relation holds on a frequency grid away from ω = 0, and the deviation shrinks with Δt.
-- Tolerance: Trotter O(Δt²) and the SVD `tol`.
+  - Frequencies 0.5 ≤ |ω| ≤ 5 (38 points). Near ω = 0 the steady-state pole and the divergence of n_B amplify the rounding of the eigendecomposition (condition number of the eigenvectors ~1e11 at tol 1e-9, up to 5e12 at 1e-11); with |ω| ≥ 0.1 the deviation is 8.6e-5 at Δt = 0.1, and at tol 1e-11 it rises to 1e-3 there (leading rate +3e-11, #9).
+- Reference: the exact relation `2 Re C(ω) = 2(n_B(ω) + 1) Im χ(ω)`, with `n_B = 1/(e^{βω} − 1)`, in the package's `e^{+iωt}` convention, and detailed balance `S(−ω) = e^{−βω} S(ω)` with `S = 2 Re C`; both derived in a comment of the test. The example evaluates at −ω, where the two sides differ by ~5: B35 (open, docs branch).
+- Checks: both relations hold to 1e-4 (observed FDT 3.3e-5 and 9.0e-6, KMS 1.7e-5 and 7.7e-6, max S ≈ 4.6); max S ≥ 1; the FDT deviation at Δt = 0.05 is at most half that at 0.1 (observed 1/3.7). The deviation does not scale cleanly as Δt² (Trotter and compression mix; at Δt = 0.2 it is 5e-3, with ω_cΔt = 1).
+- Tolerance: Trotter O(Δt²) and the SVD `tol`, bounds from the observed values.
 - Needs `SpecialFunctions` as a test dependency (decision D2).
+- Runtime: about 25 s standalone.
 
 ### P2: Internal functions with user relevance
 

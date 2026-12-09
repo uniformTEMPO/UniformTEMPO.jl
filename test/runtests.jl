@@ -47,6 +47,7 @@ end
     include("physics_benchmarks/t20_multi_time_fourier.jl")
     include("physics_benchmarks/t21_two_independent_baths.jl")
     include("physics_benchmarks/t22_jaynes_cummings_thermal.jl")
+    include("physics_benchmarks/t23_fdt_ohmic.jl")
     include("physics_benchmarks/t24_combine_variants.jl")
 end
 

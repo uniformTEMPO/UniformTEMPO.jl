@@ -486,3 +486,19 @@ Found in T20 (`test(T20): three- and four-point Fourier correlations`). Status: 
 **Fix.** `C = zeros(eltype(pt), size(ω_34, 1), size(ω_12, 1))`; the assert and the docstring sentence are removed (the docstrings now say the grids may differ in length).
 
 **Test.** T20: a 15-point `ω_34` gives rows 1:15 and a 7-point `ω_12` columns 3:9 of the full result.
+
+## B35: `examples/spin_boson_fdt.jl` checks the fluctuation–dissipation theorem at −ω (minor)
+Found in T23 (`test(T23): fluctuation–dissipation theorem for a thermal Ohmic bath`). Status: open, to be fixed on the docs branch (`examples/` is out of scope here, `test_plan.md` §8.6).
+
+**Problem.** The example evaluates both sides at `-ω_eval`, with a comment that the sign may have changed in the core functions (`examples/spin_boson_fdt.jl:24–25`):
+```julia
+χ = susceptibility(MyPT, S, S, -ω_eval; h_s = H_sys) # susceptibility (check that sign is correct, ...)
+Sₛ = 2 * real.(two_point_correlations_fourier(MyPT, S, S, -ω_eval; h_s = H_sys)) # power spectral density
+```
+In the package convention `C(ω) = ∫₀^∞ dt e^{+iωt} c(t)` (documented in D5) the theorem reads `2 Re C(ω) = 2(n_B(ω) + 1) Im χ(ω)` at +ω (derived in T23). At −ω the two sides plotted by the example differ by ~5 (max S ≈ 4.6); at +ω they agree to 3e-5.
+
+**Fix (proposed).** Evaluate at `ω_eval` and drop the comment:
+```julia
+χ = susceptibility(MyPT, S, S, ω_eval; h_s = H_sys)
+Sₛ = 2 * real.(two_point_correlations_fourier(MyPT, S, S, ω_eval; h_s = H_sys))
+```
