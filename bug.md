@@ -134,7 +134,7 @@ Otherwise the local dynamics within a time step is approximated by the midpoint 
 ```
 
 ## B08: Undocumented public methods taking a time-dependent `h_s` positionally (minor)
-Found in T04 (`test(T04): evolve with a time-dependent Hamiltonian converges at second order`; C8 of `test_plan.md` §8.8). Status: fixed in T04 for `evolve` and in T05 for `channel`; `two_point_correlations` follows in T18.
+Found in T04 (`test(T04): evolve with a time-dependent Hamiltonian converges at second order`; C8 of `test_plan.md` §8.8). Status: fixed in T04 for `evolve` and in T05 for `channel`; `two_point_correlations` deferred to #14.
 
 **Problem.** Every exported function takes an optional `h_s` as a keyword. Julia does not dispatch on keywords, so `evolve`, `channel` and `two_point_correlations` forward a function `h_s` to a second method that takes it positionally. Those methods were public but undocumented, so `evolve(pt, ρ_0, n, h)` worked for a function `h` and raised a `MethodError` for a matrix. At `src/uniform_process_tensors.jl:263, 279`:
 ```julia
