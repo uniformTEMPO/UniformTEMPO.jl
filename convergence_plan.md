@@ -57,7 +57,7 @@ The routine returns data, not a verdict. There is no consensus on how a converge
 ```julia
 using UniformTEMPO, UniformTEMPO.Convergence
 
-run = convergence_run(s, delta_ts, bcf, tols; name = "spin_boson_alpha02", path = pwd(),
+conv = convergence_run(s, delta_ts, bcf, tols; name = "spin_boson_alpha02", path = pwd(),
                       model = Dict("spectral_density" => "ohmic", "α" => 0.2, "ω_c" => 5, "β" => 1),
                       value_name = "sz", save_pts = false, max_rank = 200) do pt
     # observable at physical times common to every Δt (P2)
@@ -69,7 +69,8 @@ end
 - The observable returns a number or an array of numbers (needed for the check of §4.6).
 
 Other functions:
-- `convergence_run(run::ConvergenceRun; value_name) do pt ... end`: a new observable on the saved process tensors of a run, without calling `uniTEMPO`. Cells without a saved process tensor stay `missing`. Without saved process tensors, call the full form again with a new `value_name`: the process tensors are recomputed, and the cells known to hit a limit are skipped.
+- A new observable on the same grid: the same call with a new `value_name`. Saved process tensors are loaded, the others recomputed; the cells known to hit a limit are skipped.
+- `convergence_run(run::ConvergenceRun; value_name) do pt ... end` (S3): a new observable on the saved process tensors of a run, without `s` and `bcf`. Cells without a saved process tensor stay `missing`.
 - `load_convergence_run(path) -> ConvergenceRun`.
 - `load_pt(run, j, k) -> UniformPTMPO`, to reuse a saved process tensor.
 
@@ -85,9 +86,9 @@ Other functions:
 
 ### 4.3 Files
 
-- **`run.jld2`** holds plain Julia data (arrays, `Dict`s, strings, symbols): `s`, `delta_ts`, `tols`, the keywords, `model`, and the matrices `status`, `bond_dims`, `runtimes`, the values of every observable, and the provenance of every call. It opens with JLD2 alone, without UniformTEMPO.
-- **`pts/pt_j_k.jld2`** holds `pt` (a `UniformPTMPO`) with `delta_t`, `tol`, `s`, the keywords, `model` and the provenance of the call that computed it. A process tensor copied elsewhere still carries its description.
-- **Every write is atomic**: the file is written to a temporary file in the same folder and then renamed over the old one (`mv`), so a file is never half-written.
+- **`run.jld2`** holds plain Julia data (arrays, `Dict`s, strings, symbols), under the keys `format` (= 1), `s`, `delta_ts`, `tols`, `kwargs`, `model`, `save_pts`, `status`, `bond_dims`, `runtimes`, `values` (one matrix per observable) and `calls` (the provenance of every call, with its `kind`, new or resume, and its `value_name`). It opens with JLD2 alone, without UniformTEMPO.
+- **`pts/pt_j_k.jld2`** holds `format`, `pt` (a `UniformPTMPO`), `delta_t`, `tol`, `s`, `kwargs`, `model` and `call` (the provenance of the call that computed it). A process tensor copied elsewhere still carries its description.
+- **Every write is atomic**: the file is written to a temporary file in the same folder and then renamed over the old one with `Base.Filesystem.rename` (not `mv`, CB05), so a file is never half-written. Leftover `.tmp` files are removed when a run is continued.
 
 ### 4.4 Struct
 
@@ -99,6 +100,7 @@ struct ConvergenceRun
     tols::Vector{Float64}                       # columns, loose → tight
     kwargs::Dict{Symbol,Any}                    # uniTEMPO keywords, max_rank included
     model::Dict{String,Any}                     # the user's description of the bath
+    save_pts::Bool                              # process tensors saved in pts/
     status::Matrix{Symbol}                      # :pending, :done, :max_rank, :no_nc, :skipped
     bond_dims::Matrix{Union{Int,Missing}}       # χ
     runtimes::Matrix{Union{Float64,Missing}}    # seconds spent in uniTEMPO
@@ -107,7 +109,7 @@ struct ConvergenceRun
 end
 ```
 
-The struct is what the functions return. The files store its fields as plain data, so a later change of the struct does not break old files.
+The struct is what the functions return. The files store its fields as plain data, so a later change of the struct does not break old files. `Base.show` prints one line, e.g. `ConvergenceRun "spin_boson": 3×4 grid (Δt × tol), 10 done, 2 max_rank; values: sx, sz`. In scripts the result is called `conv`, not `run`, which would hide `Base.run`.
 
 ### 4.5 Each cell
 
@@ -122,7 +124,7 @@ An interrupt, or any other error, stops the run; `run.jld2` keeps every finished
 
 Calling `convergence_run` again with the same `path` and `name` loads `run.jld2`. If `s`, `delta_ts`, `tols`, the keywords or `model` differ, it stops with an error. Otherwise it continues with the cells that are `:pending`, or done but without a value for this `value_name`.
 
-Before continuing (D12), it takes the finished cell with the smallest χ, loads its process tensor if saved or recomputes it otherwise, evaluates the observable and compares it with the stored value: `isapprox(v, v_stored; rtol = 1e-6)`. That tolerance is far above the reproducibility of `uniTEMPO` and the ~1e-10 noise of `steadystate`, and far below a mix-up. A mismatch stops the run with the cell and the difference. When the process tensor is recomputed, the check also catches a changed `bcf` or `s`, which nothing else can (D4). It costs one cell, the cheapest one.
+Before continuing (D12), it takes the finished cell with the shortest runtime, always recomputes it (also when its process tensor is saved), checks that its bond dimension equals the record and, if the observable has a stored value there, compares it: `isapprox(v, v_stored; rtol = 1e-6)`. That tolerance is far above the reproducibility of `uniTEMPO` and the ~1e-10 noise of `steadystate`, and far below a mix-up. A mismatch stops the run with the cell and the difference. Recomputing catches a changed `bcf`, which nothing else can (D4), also for a new `value_name`. It costs one cell, the cheapest one.
 
 ### 4.7 Exceptions (in `src/`)
 
@@ -170,6 +172,8 @@ IDs `CB01`, `CB02`, … (convergence branch), separate from the `B` numbers of `
 - **CB03 (minor), fixed in S1.** `uniTEMPO` throws a string when `max_rank` is reached (`:372`, `:510`) and a generic `ErrorException` when no memory cutoff is found (`:272`), so a caller cannot tell a limit from a bug. Fix: the exception types of §4.7, unexported (`UniformTEMPO.BondDimensionLimitError`, `UniformTEMPO.MemoryCutoffError`), with the same messages; the `uniTEMPO` docstring names them. On `test/2-scipost` the string had become `error(...)` (T13); see §5 for the merge.
 - **CB04 (minor), kept as is (user's decision: a matter of wording).** The message of `MemoryCutoffError` advises "lowering the tolerance". `find_nc` stops at the first lag whose rank is 1 at `tol`, so a shorter memory cutoff needs a larger `tol`; the message reads right if "tolerance" means the accuracy demanded.
 
+- **CB05 (minor), fixed in S2.** The first `convergence.jl` saved "atomically" with `mv(tmp, dest; force = true)`. On Julia 1.10 and 1.11, `mv` with `force` deletes `dest` before renaming (`base/file.jl:426–429` in 1.11.7); only 1.12 renames first. A job killed between the two steps lost its file. Fix: `Base.Filesystem.rename(tmp, dest)`, one POSIX rename (an internal function of Base, present in 1.10–1.12), with `tmp` in the same folder.
+
 ## 7. Left for later
 
 - Recording `n_c` per cell (D5, question on #1).
@@ -184,7 +188,7 @@ IDs `CB01`, `CB02`, … (convergence branch), separate from the `B` numbers of `
 Each step is proposed, implemented, run, presented and committed on its own (`CLAUDE.md`).
 
 - **S1.** Prerequisites in `src/` and `Project.toml`: CB01, CB02, CB03. Done.
-- **S2.** The module: `ConvergenceRun`, atomic files, provenance, `convergence_run` (new run, resume and its check), `load_convergence_run`, `load_pt`.
+- **S2.** The module: `ConvergenceRun`, atomic files, provenance, `convergence_run` (new run, resume and its check), `load_convergence_run`, `load_pt`. Done.
 - **S3.** `convergence_run(run; value_name)`: a new observable on saved process tensors.
 - **S4.** `examples/convergence_test.jl` rewritten.
 - **S5.** Docstrings. A documentation page follows on the docs branch.
