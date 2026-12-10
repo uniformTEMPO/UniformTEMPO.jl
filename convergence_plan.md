@@ -1,0 +1,198 @@
+# Convergence routines: design and plan
+
+Branch `feature/1-convergence`, issue #1. This file specifies the convergence routines: the principles they rest on (§2), the decisions taken (§3), the design (§4), the changes outside the module (§5), the findings (§6), what is left for later (§7) and the implementation steps (§8). §9 summarises the prior art.
+
+The first implementation in `src/convergence/convergence.jl` and `examples/convergence_test.jl` is an early, non-binding starting point. It is replaced (D11), not adapted.
+
+## 1. Goal
+
+A quick way to compute an observable over a grid of Trotter steps Δt × SVD tolerances `tol`, for a model given exactly as to `uniTEMPO`:
+- `max_rank` bounds the memory of each cell. A cell that reaches it is recorded, and the run goes on.
+- The results are written to file after every cell, atomically, so an expensive run (HPC, overnight) can be resumed.
+- Process tensors can be saved, to evaluate another observable later or to reuse the one judged converged.
+
+The routine returns data, not a verdict. There is no consensus on how a convergence test should be presented: OQuPy (§9) overlays curves and judges them by eye. Presentation and error estimates can come later, as separate functions.
+
+## 2. Principles
+
+- **P1. Converge an observable, not the process tensor.** The user computes the quantity of interest from the process tensor; χ and the singular values are diagnostics.
+- **P2. Values must be comparable across Δt.** An observable is a function of physical time or frequency, on a grid every Δt of the run can represent (times that are multiples of every Δt; |ω| < π/Δt). This is the user's responsibility; the docstring and the example show how (`n = round(Int, t / pt.delta_t)`).
+- **P3. The evaluator has an error floor.** `steadystate` starts its Krylov solve from a random vector (~1e-10 between calls); the Fourier functions are poorly conditioned at large χ; the matrix `log` above 64 × 64 is wrong on Julia 1.11–1.12 (LinearAlgebra.jl #1803). Documented, not enforced.
+- **P4. The grid is Δt × `tol`.** `n_c` is set automatically (`auto_nc`). Every other `uniTEMPO` keyword is fixed for the run and recorded. `max_rank` is the resource guard. `cap_rank` truncates without error control: discouraged, and recorded when used.
+- **P5. Δt and `tol` are coupled.** Halving Δt doubles the number of memory steps, so `tol` must shrink with Δt; at fixed `tol` the error eventually grows as Δt shrinks (K19 on `test/2-scipost`; the same lesson in OQuPy, §9). The converged cells form a diagonal valley toward small Δt and small `tol`, so a grid must reach small `tol` at small Δt.
+- **P6. Limits are data.** A cell that reaches `max_rank`, or for which no memory cutoff is found below the `n_c` cap, is recorded and the run goes on. An interrupt, or any other error, stops the run.
+- **P7. The result is the grid with its evidence**: inputs, axes, and per cell the value, χ, runtime, outcome and warnings. No verdict.
+- **P8. One call, written like a single `uniTEMPO` call.** Same arguments in the same order, with Δt and `tol` replaced by vectors.
+- **P9. Files are safe.** Every write is atomic; calling the same run again resumes it; process tensors are saved only on request, each one with everything needed to use it on its own.
+- **P10. Light, made of small pieces, in the package's conventions** (argument names and order of `uniTEMPO`, χ for the bond dimension, docstring style).
+
+## 3. Decisions
+
+| ID | Decision | Status |
+|---|---|---|
+| D1 | A grid over Δt × `tol` that returns data, no verdict (P7). An adaptive routine may come later. | decided |
+| D2 | The call mirrors `uniTEMPO` (P8). Name: `convergence_run`. | decided |
+| D3 | Saving process tensors is optional and off by default. Format JLD2, process tensor stored as `UniformPTMPO` (loading it needs `using UniformTEMPO`). | decided |
+| D4 | The bath is described by the user in a `Dict` (`model`). The `bcf` function itself is never stored. | decided |
+| D5 | `n_c` is automatic and not recorded. `UniformPTMPO` is unchanged. Whether to record it is asked on #1 (https://github.com/uniformTEMPO/UniformTEMPO.jl/issues/1#issuecomment-7581575448). | decided |
+| D6 | Results are always written to file, atomically. A run is resumed by calling it again. | decided |
+| D7 | Folder, files and struct of a run as in §4.2–4.4. | decided |
+| D8 | The two limits get their own exception types in `src/` (§4.7). A cell that hits either is recorded; every other error stops the run. | decided |
+| D9 | After a limit, the rest of the row is skipped. `tols` must run from loose to tight, and this is checked. | decided |
+| D10 | JLD2 is a hard dependency. It adds about 8 small packages; its other dependencies are already in the tree. | decided |
+| D11 | The existing module and example are replaced, not adapted. | decided |
+| D12 | On resume, the observable is re-evaluated on one finished cell and compared with the stored value (§4.6). | decided |
+| D13 | Provenance: versions, threads, date and machine always; host name, user name, absolute paths and scheduler variables only on request (§4.8). | decided |
+| D14 | Warnings raised in a cell are captured into that cell's record (`Logging` stdlib). | decided |
+| D15 | A single job fills a run. Parallel runs are left for later (§7). | decided |
+| D16 | Tests are written after `test/2-scipost` is merged into `main` and `main` into this branch: new test layout, fixed `uniTEMPO`. | decided |
+| D17 | Cells without a value hold `missing`; the `status` matrix says why. | proposed |
+| D18 | The routines live in the submodule `UniformTEMPO.Convergence`, with its own `export` list: `using UniformTEMPO.Convergence`. | proposed |
+| D19 | `bcf` as in `uniTEMPO`: a function (scalar, or matrix-valued for several coupling operators). Precomputed arrays are accepted as a vector with one array per Δt (§4.9). | proposed |
+
+## 4. Design
+
+### 4.1 Call
+
+```julia
+using UniformTEMPO, UniformTEMPO.Convergence
+
+run = convergence_run(s, delta_ts, bcf, tols; name = "spin_boson_alpha02", path = pwd(),
+                      model = Dict("spectral_density" => "ohmic", "α" => 0.2, "ω_c" => 5, "β" => 1),
+                      value_name = "sz", save_pts = false, max_rank = 200) do pt
+    # observable at physical times common to every Δt (P2)
+end
+```
+
+- `s`, `bcf` and the `uniTEMPO` keywords exactly as for `uniTEMPO`; `delta_ts` and `tols` are vectors. `name` is required, so two runs never share a default folder.
+- `tols` from loose to tight (checked, D9). `delta_ts` in any order; from large to small runs the cheap cells first.
+- The observable returns a number or an array of numbers (needed for the check of §4.6).
+
+Other functions:
+- `convergence_run(run::ConvergenceRun; value_name) do pt ... end`: a new observable on the saved process tensors of a run, without calling `uniTEMPO`. Cells without a saved process tensor stay `missing`. Without saved process tensors, call the full form again with a new `value_name`: the process tensors are recomputed, and the cells known to hit a limit are skipped.
+- `load_convergence_run(path) -> ConvergenceRun`.
+- `load_pt(run, j, k) -> UniformPTMPO`, to reuse a saved process tensor.
+
+### 4.2 Folder
+
+```
+<path>/<name>/
+├── run.jld2            # the whole run except the process tensors; rewritten after every cell: it is the checkpoint
+└── pts/                # only with save_pts = true
+    ├── pt_1_1.jld2     # one process tensor per cell (row j = Δt, column k = tol)
+    └── ...
+```
+
+### 4.3 Files
+
+- **`run.jld2`** holds plain Julia data (arrays, `Dict`s, strings, symbols): `s`, `delta_ts`, `tols`, the keywords, `model`, and the matrices `status`, `bond_dims`, `runtimes`, `warnings`, the values of every observable, and the provenance of every call. It opens with JLD2 alone, without UniformTEMPO.
+- **`pts/pt_j_k.jld2`** holds `pt` (a `UniformPTMPO`) with `delta_t`, `tol`, `s`, the keywords, `model` and the provenance of the call that computed it. A process tensor copied elsewhere still carries its description.
+- **Every write is atomic**: the file is written to a temporary file in the same folder and then renamed over the old one (`mv`), so a file is never half-written.
+
+### 4.4 Struct
+
+```julia
+struct ConvergenceRun
+    path::String                                # run folder
+    s                                           # coupling operator(s)
+    delta_ts::Vector{Float64}                   # rows
+    tols::Vector{Float64}                       # columns, loose → tight
+    kwargs::Dict{Symbol,Any}                    # uniTEMPO keywords, max_rank included
+    model::Dict{String,Any}                     # the user's description of the bath
+    status::Matrix{Symbol}                      # :pending, :done, :max_rank, :no_nc, :skipped
+    bond_dims::Matrix{Union{Int,Missing}}       # χ
+    runtimes::Matrix{Union{Float64,Missing}}    # seconds spent in uniTEMPO
+    warnings::Matrix{Vector{String}}            # warnings raised in each cell
+    values::Dict{String,Matrix}                 # one matrix per observable; missing where not computed
+    calls::Vector{Dict{String,Any}}             # provenance of each call (§4.8)
+end
+```
+
+The struct is what the functions return. The files store its fields as plain data, so a later change of the struct does not break old files.
+
+### 4.5 Each cell
+
+1. `uniTEMPO(s, delta_ts[j], bcf, tols[k]; verbose = false, kwargs...)`, with its warnings captured and its runtime measured. A `BondDimensionLimitError` sets the status `:max_rank`, a `MemoryCutoffError` sets `:no_nc`, and the rest of the row becomes `:skipped`.
+2. With `save_pts = true`, write `pts/pt_j_k.jld2`.
+3. Evaluate the observable.
+4. Rewrite `run.jld2`. This is the moment the cell counts as done: a crash before it only means the cell is computed again.
+
+An interrupt, or any other error, stops the run; `run.jld2` keeps every finished cell.
+
+### 4.6 Resume and its check
+
+Calling `convergence_run` again with the same `path` and `name` loads `run.jld2`. If `s`, `delta_ts`, `tols`, the keywords or `model` differ, it stops with an error. Otherwise it continues with the cells that are `:pending`, or done but without a value for this `value_name`.
+
+Before continuing (D12), it takes the finished cell with the smallest χ, loads its process tensor if saved or recomputes it otherwise, evaluates the observable and compares it with the stored value: `isapprox(v, v_stored; rtol = 1e-6)`. That tolerance is far above the reproducibility of `uniTEMPO` and the ~1e-10 noise of `steadystate`, and far below a mix-up. A mismatch stops the run with the cell and the difference. When the process tensor is recomputed, the check also catches a changed `bcf` or `s`, which nothing else can (D4). It costs one cell, the cheapest one.
+
+### 4.7 Exceptions (in `src/`)
+
+```julia
+struct BondDimensionLimitError <: Exception
+    max_rank::Int
+end
+Base.showerror(io::IO, e::BondDimensionLimitError) = print(io, "Algorithm reached bond dimension limit $(e.max_rank).")
+
+struct MemoryCutoffError <: Exception
+    n_c::Int
+end
+Base.showerror(io::IO, e::MemoryCutoffError) = print(io, "Could not find a memory cutoff within the maximum limit $(e.n_c). Consider increasing n_c or lowering the tolerance. Your bath correlation function may decay too slowly.")
+```
+
+Thrown in `src/unitempo_base.jl` where a string (`:372`, `:510`) and a generic `ErrorException` (`:272`) are thrown today, with the same messages.
+
+### 4.8 Provenance (D13)
+
+Recorded for each call (new run, resume, new observable):
+- **always:** date and time; Julia, UniformTEMPO and JLD2 versions; Julia and BLAS threads, BLAS configuration, the threading variables (`JULIA_NUM_THREADS`, `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`); `Sys.MACHINE`, CPU name, CPU threads, total memory.
+- **only with `record_host = true`:** host name, user name, absolute paths (run folder, active project), scheduler variables (`SLURM_*`, `PBS_JOBID`, `LSB_JOBID`). Absolute paths are on this side because they contain the user name.
+
+### 4.9 Bath correlation function (D19, proposed)
+
+- A function: scalar for one coupling operator, matrix-valued for several, exactly as for `uniTEMPO`.
+- `uniTEMPO` reads a precomputed array as η at one Δt (at Δt/2 for non-commuting coupling operators, `src/unitempo_base.jl:437`), so one array cannot serve a grid over Δt. Arrays are accepted as a vector with one array per entry of `delta_ts`; a single array is rejected with a message that says so.
+
+## 5. Changes outside the module
+
+- `src/unitempo_base.jl`: the exception types of §4.7 (CB03); `println` at `:388` gated by `verbose` (CB02). The keyword `verbose` of `uniTEMPO`, already on this branch, stays.
+- `src/UniformTEMPO.jl`: `include` of the module, as now.
+- `Project.toml`: JLD2 stays a dependency, with its `[compat]` entry. `Dates` stays; `Logging` is added; `Printf` and `UUIDs` stay only if the new module uses them. The `[compat]` entries of the stdlibs are removed (CB01).
+
+## 6. Findings
+
+IDs `CB01`, `CB02`, … (convergence branch), separate from the `B` numbers of `bug.md` on `test/2-scipost`.
+
+- **CB01 (minor), open, fix in S1.** `Project.toml` sets `[compat]` `Dates`, `Printf`, `UUIDs = "1.11.0"`, which most likely excludes Julia 1.10, used by the docs CI. Fix: remove the stdlib entries.
+- **CB02 (minor), open, fix in S1.** `src/unitempo_base.jl:388` prints "bond dimension 1 (trivial influence functional)" even with `verbose = false`; the same print at `:577` is gated. Fix: `verbose && println(...)`.
+- **CB03 (minor), open, fix in S1.** `uniTEMPO` throws a string when `max_rank` is reached (`:372`, `:510`) and a generic `ErrorException` when no memory cutoff is found (`:272`), so a caller cannot tell a limit from a bug. Fix: the exception types of §4.7.
+
+## 7. Left for later
+
+- Recording `n_c` per cell (D5, question on #1).
+- Parallel runs (D15): two jobs cannot fill the same folder. For now, one folder per job, e.g. one per Δt.
+- Presentation (overlays, a heatmap of the distance to the finest cell, a map of χ) and error estimates (Richardson extrapolation).
+- A first guess of the grid, e.g. from OQuPy's heuristic `epsrel = tolerance · 10^(−log₄ dkmax)` (§9).
+
+## 8. Implementation steps
+
+Each step is proposed, implemented, run, presented and committed on its own (`CLAUDE.md`).
+
+- **S1.** Prerequisites in `src/` and `Project.toml`: CB01, CB02, CB03.
+- **S2.** The module: `ConvergenceRun`, atomic files, provenance, `convergence_run` (new run, resume and its check), `load_convergence_run`, `load_pt`.
+- **S3.** `convergence_run(run; value_name)`: a new observable on saved process tensors.
+- **S4.** `examples/convergence_test.jl` rewritten.
+- **S5.** Docstrings. A documentation page follows on the docs branch.
+- **S6.** Tests, after the merge of D16.
+
+## 9. Prior art: OQuPy
+
+OQuPy has three computational parameters: the time step `dt`, the memory cutoff `tcut` and the SVD cutoff `epsrel`.
+- `guess_tempo_parameters` estimates them from a target tolerance: `dt` and `tcut` from the integral of |C(t)| and the largest system frequency, and `epsrel = tolerance · 10^(−log₄ dkmax)`, tightening with the number of memory steps. It always warns that convergence is not guaranteed and must be checked by varying the parameters, and it does not estimate the Trotter error.
+- The tutorial fixes `tcut` first, then converges `dt` and `epsrel` together: halving `dt` at fixed `epsrel` "doesn't look good!", lowering `epsrel` along with it "looks far better". In uniTEMPO the first step is automatic (`auto_nc`), which leaves the grid Δt × `tol`.
+- Convergence is presented as overlaid curves of ⟨σ_z⟩(t) over the whole time window, judged by eye; the tutorial asks to check every independent component of ρ. No numeric criterion, no table.
+- Cost: O(N χ³ d⁶ K_max) with K_max = tcut/dt. PT-TEMPO can become unstable at very small `epsrel`.
+
+Sources:
+- OQuPy, Computational parameters tutorial: https://oqupy.readthedocs.io/en/latest/pages/tutorials/parameters.html
+- OQuPy source, `oqupy.tempo` (`guess_tempo_parameters`): https://oqupy.readthedocs.io/en/latest/_modules/oqupy/tempo.html
+- OQuPy paper: arXiv:2406.16650, https://arxiv.org/abs/2406.16650

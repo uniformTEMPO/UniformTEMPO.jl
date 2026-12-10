@@ -1,2 +1,6 @@
 Manifest.toml
 .vscode/
+# Claude Code files: kept local, never committed
+CLAUDE.local.md
+closing.md
+.claude/
