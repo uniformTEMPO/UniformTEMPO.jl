@@ -218,6 +218,26 @@ end
 
 
 """
+    BondDimensionLimitError(max_rank)
+
+Thrown by `uniTEMPO` when the bond dimension exceeds `max_rank`.
+"""
+struct BondDimensionLimitError <: Exception
+    max_rank::Int
+end
+Base.showerror(io::IO, e::BondDimensionLimitError) = print(io, "Algorithm reached bond dimension limit $(e.max_rank).")
+
+"""
+    MemoryCutoffError(n_c)
+
+Thrown by `uniTEMPO` when the automatic search (`find_nc`) finds no memory cutoff up to `n_c` steps.
+"""
+struct MemoryCutoffError <: Exception
+    n_c::Int
+end
+Base.showerror(io::IO, e::MemoryCutoffError) = print(io, "Could not find a memory cutoff within the maximum limit $(e.n_c). Consider increasing n_c or lowering the tolerance. Your bath correlation function may decay too slowly.")
+
+"""
     find_nc(bcf::Union{Function,Array}, tol::Real, delta_t::Real, s_vals::Vector, s_diff_red::Vector; n_c::Int=100_000, step::Real=2, n0::Int=2, truncation::Symbol=:rel, ftype::DataType=Float64)
 
 
@@ -269,7 +289,7 @@ function find_nc(bcf::Union{Function,Array}, tol::Real, delta_t::Real, s_vals::V
             n = n_c
         end
     end
-    throw(ErrorException("Could not find a memory cutoff within the maximum limit $n_c. Consider increasing n_c or lowering the tolerance. Your bath correlation function may decay too slowly."))
+    throw(MemoryCutoffError(n_c))
 end
 
 
@@ -286,10 +306,10 @@ Compute the process tensor for a Gaussian bath using the uniTEMPO algorithm. Ret
 
 # Keyword Arguments
 - `auto_nc` if set to true, a memory cutoff is determined automatically based on the decay of the bath correlation function and the provided tolerance (recommended). Otherwise, the user can specify `n_c` directly.
-- `n_c` is the maximum memory cutoff. Note that auto_nc will not search beyond this value.
+- `n_c` is the maximum memory cutoff. Note that auto_nc will not search beyond this value: if no cutoff is found up to `n_c`, a `UniformTEMPO.MemoryCutoffError` is thrown.
 - `truncation` specifies the truncation scheme for singular value truncation. It can be `:rel` for relative, `:abs` for absolute, see function `new_rank`.
 - `cap_rank` fixes the maximum bond dimension allowed during the SVD compression. Usually it is not recommended to use this option.
-- `max_rank` is a hard limit on the bond dimension. The algorithm will throw an error if this limit is reached. 
+- `max_rank` is a hard limit on the bond dimension. The algorithm throws a `UniformTEMPO.BondDimensionLimitError` if this limit is reached.
 - `low_rank_svd` if set to true, compute the low-rank subspace first and then perform SVD on the low-rank subspace only. This can be beneficial for simulations with large system dimensions. It is recommended to set `truncation` to `:abs` when using this option to avoid issues with determining the rank based on the relative cutoff when the full singular value spectrum is not computed.
 - `svd_filtering_tol` if set to a nonzero value, use an iTEBD scheme with SVD filtering on the physical indices. The extra filtering is performed with the given tolerance. 
 - `verbose` if set to false suppresses the std output of the process tensor computation.
@@ -369,7 +389,7 @@ function uniTEMPO(s::AbstractMatrix{<:Number}, delta_t::Real, bcf::Union{Functio
         end
 
         if maximum([length(sAB), length(sBA)]) > max_rank
-            throw("Algorithm reached bond dimension limit $(max_rank).")
+            throw(BondDimensionLimitError(max_rank))
         end
 
         next!(p, spinner="⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", showvalues=[("remaining steps", n_c - k - 1), ("current bond dimension", maximum([length(sAB), length(sBA)]))])
@@ -385,7 +405,7 @@ function uniTEMPO(s::AbstractMatrix{<:Number}, delta_t::Real, bcf::Union{Functio
     @ein f[b, c, a] := Anew[a, c, x] * sAB[x] * B[x, c, b] * sBA[b] * i_tens[c]
 
     if (size(f, 1)[1] == 1)
-        println("bond dimension 1 (trivial influence functional)")
+        verbose && println("bond dimension 1 (trivial influence functional)")
         return UniformPTMPO(size(s, 1), delta_t)
     end
 
@@ -507,7 +527,7 @@ function uniTEMPO(s_ops::AbstractVector, delta_t::Real, bcf::Union{Function,Arra
         end
 
         if maximum([length(sAB), length(sBA)]) > max_rank
-            throw("Algorithm reached bond dimension limit $(max_rank).")
+            throw(BondDimensionLimitError(max_rank))
         end
 
         next!(p, spinner="⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", showvalues=[("remaining steps", n_c - k - 1), ("current bond dimension", maximum([length(sAB), length(sBA)]))])

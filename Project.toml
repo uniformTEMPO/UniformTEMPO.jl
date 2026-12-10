@@ -25,7 +25,4 @@ UniTEMPOITensorsExt = ["ITensors"]
 UniTEMPOOrdinaryDiffEqExt = ["OrdinaryDiffEq"]
 
 [compat]
-Dates = "1.11.0"
 JLD2 = "0.6.5"
-Printf = "1.11.0"
-UUIDs = "1.11.0"

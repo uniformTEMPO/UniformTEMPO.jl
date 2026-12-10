@@ -155,15 +155,20 @@ Recorded for each call (new run, resume, new observable):
 
 - `src/unitempo_base.jl`: the exception types of §4.7 (CB03); `println` at `:388` gated by `verbose` (CB02). The keyword `verbose` of `uniTEMPO`, already on this branch, stays.
 - `src/UniformTEMPO.jl`: `include` of the module, as now.
+- **Merge with `test/2-scipost`** (after it is merged into `main`):
+  - `src/unitempo_base.jl` `:392`, `:530` (the `max_rank` throws) and the `max_rank` line of the `uniTEMPO` docstring were also changed there (`error(...)`, T13): resolve in favour of S1, keeping the docstring wording of `test/2-scipost` with the exception name.
+  - T13 (`test/unitempo/t13_unitempo_options.jl:58–59`) asserts `@test_throws ErrorException("Algorithm reached bond dimension limit 5.")`; it becomes `@test_throws UniformTEMPO.BondDimensionLimitError(5) ...` (approved). `:65` (`@test_throws "Could not find a memory cutoff"`) passes unchanged.
+  - `Project.toml`: both branches append at the end (`[compat]` here, `[extras]`/`[targets]` there).
 - `Project.toml`: JLD2 stays a dependency, with its `[compat]` entry. `Dates` stays; `Printf` and `UUIDs` stay only if the new module uses them. The `[compat]` entries of the stdlibs are removed (CB01).
 
 ## 6. Findings
 
 IDs `CB01`, `CB02`, … (convergence branch), separate from the `B` numbers of `bug.md` on `test/2-scipost`.
 
-- **CB01 (minor), open, fix in S1.** `Project.toml` sets `[compat]` `Dates`, `Printf`, `UUIDs = "1.11.0"`, which most likely excludes Julia 1.10, used by the docs CI. Fix: remove the stdlib entries.
-- **CB02 (minor), open, fix in S1.** `src/unitempo_base.jl:388` prints "bond dimension 1 (trivial influence functional)" even with `verbose = false`; the same print at `:577` is gated. Fix: `verbose && println(...)`.
-- **CB03 (minor), open, fix in S1.** `uniTEMPO` throws a string when `max_rank` is reached (`:372`, `:510`) and a generic `ErrorException` when no memory cutoff is found (`:272`), so a caller cannot tell a limit from a bug. Fix: the exception types of §4.7.
+- **CB01 (minor), fixed in S1.** `Project.toml` sets `[compat]` `Dates`, `Printf`, `UUIDs = "1.11.0"`, which most likely excludes Julia 1.10, used by the docs CI. Fix: remove the stdlib entries.
+- **CB02 (minor), fixed in S1.** `src/unitempo_base.jl:388` prints "bond dimension 1 (trivial influence functional)" even with `verbose = false`; the same print at `:577` is gated. Fix: `verbose && println(...)`.
+- **CB03 (minor), fixed in S1.** `uniTEMPO` throws a string when `max_rank` is reached (`:372`, `:510`) and a generic `ErrorException` when no memory cutoff is found (`:272`), so a caller cannot tell a limit from a bug. Fix: the exception types of §4.7, unexported (`UniformTEMPO.BondDimensionLimitError`, `UniformTEMPO.MemoryCutoffError`), with the same messages; the `uniTEMPO` docstring names them. On `test/2-scipost` the string had become `error(...)` (T13); see §5 for the merge.
+- **CB04 (minor), kept as is (user's decision: a matter of wording).** The message of `MemoryCutoffError` advises "lowering the tolerance". `find_nc` stops at the first lag whose rank is 1 at `tol`, so a shorter memory cutoff needs a larger `tol`; the message reads right if "tolerance" means the accuracy demanded.
 
 ## 7. Left for later
 
@@ -178,7 +183,7 @@ IDs `CB01`, `CB02`, … (convergence branch), separate from the `B` numbers of `
 
 Each step is proposed, implemented, run, presented and committed on its own (`CLAUDE.md`).
 
-- **S1.** Prerequisites in `src/` and `Project.toml`: CB01, CB02, CB03.
+- **S1.** Prerequisites in `src/` and `Project.toml`: CB01, CB02, CB03. Done.
 - **S2.** The module: `ConvergenceRun`, atomic files, provenance, `convergence_run` (new run, resume and its check), `load_convergence_run`, `load_pt`.
 - **S3.** `convergence_run(run; value_name)`: a new observable on saved process tensors.
 - **S4.** `examples/convergence_test.jl` rewritten.

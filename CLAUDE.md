@@ -97,6 +97,6 @@ Every failure and every bug is a **finding**: report it, propose a fix, wait for
 
 Local Julia is 1.11 (juliaup), 1.12 as `+release`; the docs CI uses 1.10.
 
-- `Manifest.toml` is gitignored, so it follows every branch switch. The one from `test/2-scipost` lacks JLD2: this branch needs a `Pkg.resolve()` first (after approval), and `test/2-scipost` again after switching back.
+- `Manifest.toml` is gitignored, so it follows every branch switch. This branch's Manifest is resolved (offline) with JLD2. The Manifest of `test/2-scipost` is kept at `.claude/Manifest.test-2-scipost.toml`: copy it back when switching to that branch.
 - Full suite: `julia --project=. test/runtests.jl`.
 - Julia 1.11.7 and 1.12.0 have LinearAlgebra.jl #1803 (B28 on `test/2-scipost`): the matrix `log` is wrong at random above 64 × 64. Keep χ·s_dim² ≤ 64 wherever `log(q)` is taken.
