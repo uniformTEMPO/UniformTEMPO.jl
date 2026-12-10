@@ -190,7 +190,7 @@ Each step is proposed, implemented, run, presented and committed on its own (`CL
 - **S1.** Prerequisites in `src/` and `Project.toml`: CB01, CB02, CB03. Done.
 - **S2.** The module: `ConvergenceRun`, atomic files, provenance, `convergence_run` (new run, resume and its check), `load_convergence_run`, `load_pt`. Done.
 - **S3.** `convergence_run(run; value_name)`: a new observable on saved process tensors.
-- **S4.** `examples/convergence_test.jl` rewritten.
+- **S4.** `examples/convergence_test.jl` rewritten. Done (with S2).
 - **S5.** Docstrings. A documentation page follows on the docs branch.
 - **S6.** Tests, after the merge of D16.
 

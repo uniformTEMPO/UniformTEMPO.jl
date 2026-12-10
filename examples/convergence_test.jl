@@ -1,88 +1,77 @@
-# usage of the UniformTEMPO built-in convergence routines
+# convergence of the spin-boson dynamics over a grid of Trotter steps Δt and SVD tolerances tol,
+# with the convergence routine of UniformTEMPO (submodule `UniformTEMPO.Convergence`)
 
 using UniformTEMPO
-using UniformTEMPO: Convergence
+using UniformTEMPO.Convergence
+using LinearAlgebra
 import SpecialFunctions.zeta, SpecialFunctions.gamma
 using Plots
 
-# model as in `examples/spin_boson_fdt.jl`
-begin
-    s = 1; ω_c = 5; α = 0.2; β = 1;
+# model as in `examples/spin_boson_fdt.jl`: Ohmic bath (s = 1) with cutoff ω_c, at inverse temperature β
+s = 1; ω_c = 5; α = 0.2; β = 1;
+bcf_0(t) = α / pi * gamma(s + 1) * (ω_c / (1 + im * ω_c * t))^(s + 1);
+bcf_th(t) = 2 * α / (pi * β^(s + 1)) * gamma(s + 1) * real(zeta(s + 1, (1 + β * ω_c + im * ω_c * t) / (β * ω_c)));
+bcf(t) = bcf_0(t) + bcf_th(t);
 
-    bcf_0(t) = α / pi * gamma(s + 1) * (ω_c / (1 + im * ω_c * t))^(s + 1);
-    bcf_th(t) = 2 * α / (pi * β^(s + 1)) * gamma(s + 1) * real(zeta(s + 1, (1 + β * ω_c + im * ω_c * t) / (β * ω_c)));
-    bcf(t) = bcf_0(t) + bcf_th(t);
+σx = [0 1; 1 0]; # coupling operator
+σz = [1 0; 0 -1]; # system Hamiltonian
+ρ_0 = [1 0; 0 0];
 
-    S = [[0 1]; [1 0]];
-    H_sys = [[1 0]; [0 -1]];
+# bcf is a Julia function and is not stored with the run: describe the model for the record
+model = Dict("spectral_density" => "ohmic", "s" => s, "α" => α, "ω_c" => ω_c, "β" => β, "coupling" => "σx", "h_s" => "σz");
+
+# the grid: Trotter steps, and SVD tolerances from loose to tight
+delta_ts = [0.2, 0.1, 0.05];
+tols = [1e-5, 1e-6, 1e-7, 1e-8];
+
+# The observable ⟨σz⟩(t). Different Δt can only be compared at the same physical times,
+# so it is evaluated at times that are multiples of every Δt of the grid.
+t_eval = 0:0.2:5;
+function sz(pt)
+    ρ_t = evolve(pt, ρ_0, round(Int, last(t_eval) / pt.delta_t); h_s=σz)
+    stride = round(Int, step(t_eval) / pt.delta_t)
+    return [real(tr(σz * ρ)) for ρ in ρ_t[1:stride:end]]
 end
-# FDT demands that Sₛ = 2 * (n_B.(ω_eval) .+ 1) .* imag.(χ) for a thermal bath,
-# with Sₛ the power spectral density, χ the susceptibility, and n_B the bose distribution 
-# We (convergence) check that the identity is satisfied in the frequency domain. 
 
+# The run computes uniTEMPO(σx, Δt, bcf, tol; max_rank=130) and sz(pt) in every cell, row by row (fixed Δt, tol from loose to tight).
+# max_rank bounds the memory of each cell: a cell that reaches it is recorded as :max_rank, and the tighter tolerances of its row are skipped.
+# The record is written to ./spin_boson/run.jld2 after every cell; save_pts = true also keeps every process tensor in ./spin_boson/pts/.
+conv = convergence_run(sz, σx, delta_ts, bcf, tols; name="spin_boson", model, value_name="sz", save_pts=true, max_rank=130)
+println(conv)
 
+# If the run is interrupted (Ctrl-C, a job killed on a cluster), the same call continues it where it stopped. It first
+# recomputes the cheapest finished cell and compares it with the record, which catches a changed bcf or observable.
 
-# convergence grid: svd accuracy and trotter time step 
-accuracy = 10 .^ LinRange(-5, -12, 5);
-trotter_steps = reverse(LinRange(0.01, 0.1, 5));
+# A second observable on the same grid: the same call with a new value_name. The saved process tensors are loaded, not recomputed.
+function sx(pt)
+    ρ_t = evolve(pt, ρ_0, round(Int, last(t_eval) / pt.delta_t); h_s=σz)
+    stride = round(Int, step(t_eval) / pt.delta_t)
+    return [real(tr(σx * ρ)) for ρ in ρ_t[1:stride:end]]
+end
+conv = convergence_run(sx, σx, delta_ts, bcf, tols; name="spin_boson", model, value_name="sx", save_pts=true, max_rank=130)
 
-# A label for the convergence test can be specified
-model = "spin_boson"
-value = "susceptibility"
-params = "eta0.5beta0.5"
+# A run can be loaded later, without the functions
+conv = load_convergence_run("spin_boson")
+conv.status    # :done, :max_rank, :no_nc or :skipped for each (Δt, tol)
+conv.bond_dims # bond dimension χ of each process tensor
+conv.runtimes  # seconds spent in uniTEMPO
 
+# ⟨σz⟩(t) for every finished cell: converged cells lie on top of each other
+plt = plot(xlabel="t", ylabel="⟨σz⟩", legend=:outerright)
+for j in eachindex(conv.delta_ts), k in eachindex(conv.tols)
+    conv.status[j, k] == :done || continue
+    plot!(plt, t_eval, conv.values["sz"][j, k]; label="Δt = $(conv.delta_ts[j]), tol = $(conv.tols[k])")
+end
+display(plt)
 
-# A <path> and <filename> for the convergence run can be specified. Each unique convergence run creates a folder <path>/<filename>, a convergece file <path>/<filename>/<filename>.jld2
-path = pwd();
+# distance of every finished cell from the finest one (smallest Δt, and the tightest tol that finished there)
+done = Tuple.(findall(==(:done), conv.status));
+j_ref = maximum(first.(done));
+k_ref = maximum(k for (j, k) in done if j == j_ref);
+sz_ref = conv.values["sz"][j_ref, k_ref];
+distance = [conv.status[j, k] == :done ? maximum(abs.(conv.values["sz"][j, k] .- sz_ref)) : NaN for j in eachindex(conv.delta_ts), k in eachindex(conv.tols)];
+display(heatmap(log10.(conv.tols), conv.delta_ts, log10.(distance .+ 1e-16); xlabel="log10(tol)", ylabel="Δt", colorbar_title="log10 max |Δ⟨σz⟩|"))
 
-# The computed process tensor can be saved for each (trotter_step, accuracy) combination
-# False by default. If true, an additional folder is created at <path>/<filename>/pt_<filename>
-pt_save = true
-
-# A maximum rank can be specified. This avoid running into memory issues whenever the bond dimension becomes very large for the (trotter_step, accuracy) combination. This option is *not* `cap_rank`.
-max_rank = 250
-
-
-# The convergence function is called with a `do` block. 
-# It returns a 2d array of bond dimensions `bdim`, of `values`, and 1d array of the maximum `index` (of accuracy) reached for every trotter step before `max rank` was reached.
-
-# The arguments follow the same ordering in the `uniTEMPO(...) function`. 
-# Any additional uniTEMPO argument *must* be passed after the convergence specific arguments
-bdim, values, index = Convergence.convergence(  S, trotter_steps, bcf, accuracy;
-                                    model_tag = model, param_tag = params, value_tag = value, pt_save, # convergence arguments
-                                    max_rank # uniTEMPO argument
-                                ) do MyPT
-    # quantity to evaluate     
-    ω_eval = LinRange(-5, 5, 1000)
-    χ = susceptibility(MyPT, S, S, -ω_eval; h_s = H_sys) 
-
-    return χ
-end;
-
-# In case the convergence run is terminated before its completion, it can be resumed from the checkpoint file
-bdim, values, index = Convergence.resume_from_checkpoint(S, bcf; model_tag = model, param_tag = params, value_tag = value, pt_save) do MyPT
-    
-    # quantity to evaluate     
-    ω_eval = LinRange(-5, 5, 1000)
-    χ = susceptibility(MyPT, S, S, -ω_eval; h_s = H_sys) 
-    Sₛ = 2 * real.(two_point_correlations_fourier(MyPT, S, S, -ω_eval; h_s = H_sys)) 
-    #n_B(w) = 1 / (exp(β * w) - 1) 
-
-    # return fdt value
-    #2 * (n_B.(ω_eval) .+ 1) .* imag.(χ) - Sₛ
-end;
-
-
-# A convergence test can be run also for different value function if process tensors have already been computed and available
-new_value = "fdt";
-bdim, values, index = Convergence.convergence_from_process_tensors(model, params, new_value) do MyPT
-    
-    
-    ω_eval = LinRange(-5, 5, 1000)
-    χ = susceptibility(MyPT, S, S, -ω_eval; h_s = H_sys) 
-    Sₛ = 2 * real.(two_point_correlations_fourier(MyPT, S, S, -ω_eval; h_s = H_sys)) 
-    n_B(w) = 1 / (exp(β * w) - 1) 
-
-    # return fdt value
-    return 2 * (n_B.(ω_eval) .+ 1) .* imag.(χ) - Sₛ
-end;
+# the process tensor judged converged, reused for later calculations
+pt = load_pt(conv, j_ref, k_ref);
+ρ_ss = steadystate(pt; h_s=σz)
