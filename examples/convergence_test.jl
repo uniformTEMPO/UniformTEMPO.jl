@@ -3,7 +3,6 @@
 
 using UniformTEMPO
 using UniformTEMPO.Convergence
-using LinearAlgebra
 import SpecialFunctions.zeta, SpecialFunctions.gamma
 using Plots
 
@@ -24,19 +23,14 @@ model = Dict("spectral_density" => "ohmic", "s" => s, "α" => α, "ω_c" => ω_c
 delta_ts = [0.2, 0.1, 0.05];
 tols = [1e-5, 1e-6, 1e-7, 1e-8];
 
-# The observable ⟨σz⟩(t). Different Δt can only be compared at the same physical times,
-# so it is evaluated at times that are multiples of every Δt of the grid.
-t_eval = 0:0.2:5;
-function sz(pt)
-    ρ_t = evolve(pt, ρ_0, round(Int, last(t_eval) / pt.delta_t); h_s=σz)
-    stride = round(Int, step(t_eval) / pt.delta_t)
-    return [real(tr(σz * ρ)) for ρ in ρ_t[1:stride:end]]
-end
+# The observable ⟨o⟩(t) up to t_max, at the times 0, Δt, 2Δt, ... of each cell
+t_max = 5.0;
+expectation(pt, o) = real.(UniformTEMPO.expect(o, evolve(pt, ρ_0, round(Int, t_max / pt.delta_t); h_s=σz)))
 
-# The run computes uniTEMPO(σx, Δt, bcf, tol; max_rank=130) and sz(pt) in every cell, row by row (fixed Δt, tol from loose to tight).
+# The run computes uniTEMPO(σx, Δt, bcf, tol; max_rank=130) and ⟨σz⟩(t) in every cell, row by row (fixed Δt, tol from loose to tight).
 # max_rank bounds the memory of each cell: a cell that reaches it is recorded as :max_rank, and the tighter tolerances of its row are skipped.
 # The record is written to ./spin_boson/run.jld2 after every cell; save_pts = true also keeps every process tensor in ./spin_boson/pts/.
-conv = convergence_run(sz, σx, delta_ts, bcf, tols; name="spin_boson", model, value_name="sz", save_pts=true, max_rank=130)
+conv = convergence_run(pt -> expectation(pt, σz), σx, delta_ts, bcf, tols; name="spin_boson", model, value_name="sz", save_pts=true, max_rank=130);
 println(conv)
 
 # If the run is interrupted (Ctrl-C, a job killed on a cluster), the same call continues it where it stopped. It first
@@ -44,12 +38,7 @@ println(conv)
 
 # A second observable on the same grid, from the saved process tensors: uniTEMPO is not called, and the model arguments are not needed.
 # (Without saved process tensors, repeat the full call above with a new value_name: the process tensors are then recomputed.)
-function sx(pt)
-    ρ_t = evolve(pt, ρ_0, round(Int, last(t_eval) / pt.delta_t); h_s=σz)
-    stride = round(Int, step(t_eval) / pt.delta_t)
-    return [real(tr(σx * ρ)) for ρ in ρ_t[1:stride:end]]
-end
-conv = convergence_run(sx, conv; value_name="sx")
+conv = convergence_run(pt -> expectation(pt, σx), conv; value_name="sx");
 
 # A run can be loaded later, without the functions
 conv = load_convergence_run("spin_boson")
@@ -61,18 +50,10 @@ conv.runtimes  # seconds spent in uniTEMPO
 plt = plot(xlabel="t", ylabel="⟨σz⟩", legend=:outerright)
 for j in eachindex(conv.delta_ts), k in eachindex(conv.tols)
     conv.status[j, k] == :done || continue
-    plot!(plt, t_eval, conv.values["sz"][j, k]; label="Δt = $(conv.delta_ts[j]), tol = $(conv.tols[k])")
+    plot!(plt, 0:conv.delta_ts[j]:t_max, conv.values["sz"][j, k]; label="Δt = $(conv.delta_ts[j]), χ = $(conv.bond_dims[j,k])")
 end
 display(plt)
 
-# distance of every finished cell from the finest one (smallest Δt, and the tightest tol that finished there)
-done = Tuple.(findall(==(:done), conv.status));
-j_ref = maximum(first.(done));
-k_ref = maximum(k for (j, k) in done if j == j_ref);
-sz_ref = conv.values["sz"][j_ref, k_ref];
-distance = [conv.status[j, k] == :done ? maximum(abs.(conv.values["sz"][j, k] .- sz_ref)) : NaN for j in eachindex(conv.delta_ts), k in eachindex(conv.tols)];
-display(heatmap(log10.(conv.tols), conv.delta_ts, log10.(distance .+ 1e-16); xlabel="log10(tol)", ylabel="Δt", colorbar_title="log10 max |Δ⟨σz⟩|"))
-
-# the process tensor judged converged, reused for later calculations
-pt = load_pt(conv, j_ref, k_ref);
+# the process tensor judged converged from the plot (here the finest cell, Δt = 0.05 and tol = 1e-8), reused for later calculations
+pt = load_pt(conv, 3, 4);
 ρ_ss = steadystate(pt; h_s=σz)

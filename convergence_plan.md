@@ -16,7 +16,7 @@ The routine returns data, not a verdict. There is no consensus on how a converge
 ## 2. Principles
 
 - **P1. Converge an observable, not the process tensor.** The user computes the quantity of interest from the process tensor; χ and the singular values are diagnostics.
-- **P2. Values must be comparable across Δt.** An observable is a function of physical time or frequency, on a grid every Δt of the run can represent (times that are multiples of every Δt; |ω| < π/Δt). This is the user's responsibility; the docstring and the example show how (`n = round(Int, t / pt.delta_t)`).
+- **P2. Comparing values across Δt is the user's choice.** The observable is the user's function, and the routine stores what it returns. To compare cells entry by entry, it must be evaluated on times or frequencies every Δt of the run can represent (times that are multiples of every Δt; |ω| < π/Δt); the docstring says how (`n = round(Int, t / pt.delta_t)`). The example only shows how to compute a run: it stores each cell on its own time axis 0:Δt:t_max and overlays the curves, with no convergence criterion.
 - **P3. The evaluator has an error floor.** `steadystate` starts its Krylov solve from a random vector (~1e-10 between calls); the Fourier functions are poorly conditioned at large χ; the matrix `log` above 64 × 64 is wrong on Julia 1.11–1.12 (LinearAlgebra.jl #1803). Documented, not enforced.
 - **P4. The grid is Δt × `tol`.** `n_c` is set automatically (`auto_nc`). Every other `uniTEMPO` keyword is fixed for the run and recorded. `max_rank` is the resource guard. `cap_rank` truncates without error control: discouraged, and recorded when used.
 - **P5. Δt and `tol` are coupled.** Halving Δt doubles the number of memory steps, so `tol` must shrink with Δt; at fixed `tol` the error eventually grows as Δt shrinks (K19 on `test/2-scipost`; the same lesson in OQuPy, §9). The converged cells form a diagonal valley toward small Δt and small `tol`, so a grid must reach small `tol` at small Δt.
@@ -60,7 +60,7 @@ using UniformTEMPO, UniformTEMPO.Convergence
 conv = convergence_run(s, delta_ts, bcf, tols; name = "spin_boson_alpha02", path = pwd(),
                       model = Dict("spectral_density" => "ohmic", "α" => 0.2, "ω_c" => 5, "β" => 1),
                       value_name = "sz", save_pts = false, max_rank = 200) do pt
-    # observable at physical times common to every Δt (P2)
+    # observable of the process tensor (P2)
 end
 ```
 

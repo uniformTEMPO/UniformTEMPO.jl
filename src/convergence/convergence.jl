@@ -54,7 +54,7 @@ The grid is filled row by row (fixed Δt, `tols` from loose to tight). A cell wh
 The record is written atomically to `run.jld2` after every cell. Calling again with the same arguments continues the run; a new `value_name` adds an observable on the same grid (see also `convergence_run(value_func, conv)`). Before continuing, the cheapest finished cell is recomputed and compared with the record, which catches a changed `bcf` or `value_func`.
 
 # Arguments
-- `value_func` maps a process tensor to a number or an array of numbers, of the same type in every cell. Evaluate it at times or frequencies common to every Δt, e.g. `n = round(Int, t / pt.delta_t)`.
+- `value_func` maps a process tensor to a number or an array of numbers, of the same type in every cell. To compare cells entry by entry, evaluate it at times or frequencies common to every Δt, e.g. `n = round(Int, t / pt.delta_t)`.
 - `s` is the coupling operator, or a vector of coupling operators, as for `uniTEMPO`.
 - `delta_ts` are the Trotter time steps.
 - `bcf` is the bath correlation function, a function of time returning a number (one coupling operator) or a matrix (several). Not a precomputed array (η at one Δt), nor a matrix of functions `cs` (#15): pass `t -> map(c -> c(t), cs)`.
