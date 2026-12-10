@@ -12,19 +12,14 @@ const FILE_FORMAT = 1 # version of the layout of run.jld2 and pts/pt_j_k.jld2
 """
     ConvergenceRun
 
-Record of a convergence run: an observable computed with `uniTEMPO` on a grid of Trotter steps `delta_ts` (rows, index `j`) and SVD tolerances `tols` (columns, index `k`). Returned by `convergence_run` and `load_convergence_run`.
+Record of a convergence run: an observable computed with `uniTEMPO` on a grid of Trotter steps `delta_ts` (rows, index `j`) and SVD tolerances `tols` (columns, index `k`, loose to tight). Returned by `convergence_run` and `load_convergence_run`.
 
 # Fields
-- `path` is the run folder `<path>/<name>`.
-- `s` and `kwargs` are the coupling operator(s) and the `uniTEMPO` keywords used in every cell.
-- `delta_ts` and `tols` span the grid, `tols` from loose to tight.
-- `model` is the user's description of the bath.
-- `save_pts` tells whether the process tensors are saved in `<path>/<name>/pts/`.
-- `status` is `:pending`, `:done`, `:max_rank` (bond dimension limit reached), `:no_nc` (no memory cutoff found) or `:skipped` (after a limit in the same row).
-- `bond_dims` is the bond dimension χ of each computed process tensor.
-- `runtimes` is the time in seconds spent in `uniTEMPO` for each cell.
-- `values` holds one matrix per observable name, `missing` where no value was computed.
-- `calls` holds the provenance of every call that worked on the run.
+- `path`, `s`, `kwargs`, `model`, `save_pts`: the run folder, the coupling operator(s), the `uniTEMPO` keywords, the user's description of the bath, and whether the process tensors are saved in `pts/`.
+- `status`: `:pending`, `:done`, `:max_rank`, `:no_nc` (no memory cutoff found) or `:skipped` (after a limit in the same row).
+- `bond_dims`, `runtimes`: the bond dimension χ and the seconds spent in `uniTEMPO`, for each cell.
+- `values`: one matrix per observable name, `missing` where no value was computed.
+- `calls`: the provenance of every call that worked on the run.
 """
 struct ConvergenceRun
     path::String
@@ -52,27 +47,27 @@ end
 """
     convergence_run(value_func, s, delta_ts, bcf, tols; name, path=pwd(), model=Dict{String,Any}(), value_name="value", save_pts=false, record_host=false, kwargs...)
 
-Compute the observable `value_func(pt)` for the process tensor `pt = uniTEMPO(s, Δt, bcf, tol; kwargs...)` at every point of the grid `delta_ts` × `tols`, and save the results in the folder `<path>/<name>`. Returns a `ConvergenceRun`. The arguments are those of `uniTEMPO`, with the time step and the tolerance replaced by vectors.
+Compute `value_func(pt)` for `pt = uniTEMPO(s, Δt, bcf, tol; kwargs...)` on the grid `delta_ts` × `tols`, and save it in the folder `<path>/<name>`. The arguments are those of `uniTEMPO`, with Δt and tol replaced by vectors. Returns a `ConvergenceRun`.
 
-The grid is filled row by row (fixed Δt, `tols` from loose to tight). A cell where `uniTEMPO` reaches `max_rank`, or finds no memory cutoff up to `n_c`, is recorded (`:max_rank`, `:no_nc`) and the tighter tolerances of that row are skipped. Any other error, or an interrupt, stops the run.
+The grid is filled row by row (fixed Δt, `tols` from loose to tight). A cell where `uniTEMPO` reaches `max_rank`, or finds no memory cutoff, is recorded (`:max_rank`, `:no_nc`) and the rest of its row is skipped. Any other error, or an interrupt, stops the run.
 
-After every cell the record is written to `<path>/<name>/run.jld2` (atomically: an interrupted run never leaves a half-written file). Calling `convergence_run` again with the same arguments continues the run where it stopped. A new `value_name` computes another observable on the same grid; with `save_pts = true` the saved process tensors are loaded instead of recomputed. Before continuing, the finished cell with the shortest runtime is recomputed and compared with the record (bond dimension, and the stored value of `value_name` to `rtol = 1e-6`), which catches a changed `bcf` or `value_func`.
+The record is written atomically to `run.jld2` after every cell. Calling again with the same arguments continues the run; a new `value_name` adds an observable on the same grid (see also `convergence_run(value_func, conv)`). Before continuing, the cheapest finished cell is recomputed and compared with the record, which catches a changed `bcf` or `value_func`.
 
 # Arguments
-- `value_func` maps a process tensor to the observable. It must return a number or an array of numbers, of the same type in every cell. To compare cells with different Δt, evaluate it at physical times or frequencies common to all time steps, e.g. `n = round(Int, t / pt.delta_t)`.
+- `value_func` maps a process tensor to a number or an array of numbers, of the same type in every cell. Evaluate it at times or frequencies common to every Δt, e.g. `n = round(Int, t / pt.delta_t)`.
 - `s` is the coupling operator, or a vector of coupling operators, as for `uniTEMPO`.
 - `delta_ts` are the Trotter time steps.
-- `bcf` is the bath correlation function, a function of time (matrix valued for several coupling operators). A precomputed array is η at a single time step and is not accepted.
+- `bcf` is the bath correlation function, a function of time returning a number (one coupling operator) or a matrix (several). Not a precomputed array (η at one Δt), nor a matrix of functions `cs` (#15): pass `t -> map(c -> c(t), cs)`.
 - `tols` are the SVD tolerances, from loose to tight (decreasing).
 
 # Keyword Arguments
 - `name` is the name of the run folder (required).
 - `path` is the folder where the run folder is created.
-- `model` is a description of the bath, stored with the run, e.g. `Dict("spectral_density" => "ohmic", "α" => 0.2, "β" => 1)`. The function `bcf` itself is not stored.
+- `model` describes the bath for the record, e.g. `Dict("spectral_density" => "ohmic", "α" => 0.2)`; `bcf` itself is not stored.
 - `value_name` names the observable in `run.values`.
-- `save_pts` if set to true, every process tensor is saved in `<path>/<name>/pts/pt_j_k.jld2`, with Δt, tol, `s`, the keywords and `model`. It must be the same in every call of a run.
-- `record_host` if set to true, the host name, the user name, the paths and the scheduler variables are added to the provenance. Off by default, since they identify the user.
-- `kwargs...` are passed to `uniTEMPO`, e.g. `max_rank`, which bounds the memory of each cell (recommended), or `truncation`. They must be the same in every call of a run.
+- `save_pts` if set to true, every process tensor is saved in `pts/pt_j_k.jld2` with its description. Fixed for a run.
+- `record_host` if set to true, the provenance also holds the host name, the user name, the paths and the scheduler variables.
+- `kwargs...` are passed to `uniTEMPO`, e.g. `max_rank` (recommended: it bounds the memory of each cell). Fixed for a run.
 
 # Example
 ```
@@ -85,7 +80,7 @@ end
 ```
 """
 function convergence_run(value_func::Function, s::Union{AbstractMatrix{<:Number},AbstractVector}, delta_ts::AbstractVector{<:Real}, bcf, tols::AbstractVector{<:Real}; name::AbstractString, path::AbstractString=pwd(), model::AbstractDict=Dict{String,Any}(), value_name::AbstractString="value", save_pts::Bool=false, record_host::Bool=false, kwargs...)
-    @assert bcf isa Function "bcf must be a function of time: a precomputed array is η at a single time step and cannot serve a grid over Δt."
+    @assert bcf isa Function "bcf must be a function of time, returning a number for one coupling operator or a matrix for several, as for uniTEMPO. A precomputed array (η at one time step) or a matrix of functions is not accepted."
     @assert all(delta_ts .> 0) && all(tols .> 0) "Time steps and tolerances must be positive."
     @assert issorted(tols; rev=true) "tols must run from loose to tight (decreasing): the rest of a row is skipped once a cell reaches a limit."
     @assert !isempty(name) "name must not be empty."
@@ -154,18 +149,52 @@ function convergence_run(value_func::Function, s::Union{AbstractMatrix{<:Number}
             end
 
             # 4. the observable, then the record: the cell counts as done once run.jld2 is written
-            v = value_func(pt)
-            if !haskey(run.values, value_name)
-                run.values[value_name] = Matrix{Union{typeof(v),Missing}}(missing, n_j, n_k)
-            end
-            @assert v isa nonmissingtype(eltype(run.values[value_name])) "value_func must return the same type in every cell: got $(typeof(v)) at cell ($j, $k)."
-            run.values[value_name][j, k] = v
+            set_value!(run, value_name, j, k, value_func(pt))
             run.status[j, k] = :done
             run.bond_dims[j, k] = bond_dim(pt)
             run.runtimes[j, k] = runtime
             save_run(run)
             next!(progress; showvalues=[(:Δt, run.delta_ts[j]), (:tol, run.tols[k]), (:χ, run.bond_dims[j, k])])
         end
+    end
+    finish!(progress)
+
+    return run
+end
+
+"""
+    convergence_run(value_func, conv::ConvergenceRun; value_name="value", record_host=false)
+
+Compute a new observable on the saved process tensors of `conv` (`save_pts = true`), without calling `uniTEMPO`: `s`, `bcf` and the keywords are not needed. The record is read again from `conv.path`; cells at a limit stay `missing`; calling again continues an interrupted call. An observable that already has values is first checked on the saved cell with the smallest χ. See `examples/convergence_test.jl`.
+"""
+function convergence_run(value_func::Function, conv::ConvergenceRun; value_name::AbstractString="value", record_host::Bool=false)
+    @assert conv.save_pts "The run in $(conv.path) has no saved process tensors: call convergence_run with the model arguments and a new value_name instead."
+    run = load_convergence_run(conv.path)
+    value_name = String(value_name)
+
+    # finished cells with a saved process tensor
+    cells = [(j, k) for j in axes(run.status, 1) for k in axes(run.status, 2) if run.status[j, k] == :done && isfile(pt_file(run.path, j, k))]
+
+    # an observable that already has values: check that it is the same one
+    stored = [(j, k) for (j, k) in cells if has_value(run, value_name, j, k)]
+    if !isempty(stored)
+        j, k = stored[argmin([run.bond_dims[j, k] for (j, k) in stored])]
+        check_value(run, value_func, value_name, load_pt(run, j, k), j, k)
+    end
+
+    call = provenance(record_host, run.path)
+    call["kind"] = "saved_pts"
+    call["value_name"] = value_name
+    push!(run.calls, call)
+    save_run(run)
+
+    progress = Progress(length(cells); desc="convergence run $(basename(run.path)), saved process tensors: ")
+    for (j, k) in cells
+        if !has_value(run, value_name, j, k)
+            set_value!(run, value_name, j, k, value_func(load_pt(run, j, k)))
+            save_run(run)
+        end
+        next!(progress; showvalues=[(:Δt, run.delta_ts[j]), (:tol, run.tols[k]), (:χ, run.bond_dims[j, k])])
     end
     finish!(progress)
 
@@ -202,10 +231,32 @@ function check_resume(run::ConvergenceRun, value_func::Function, value_name::Str
 
     pt, _, outcome = compute_cell(run.s, run.delta_ts[j], bcf, run.tols[k], run.kwargs)
     @assert outcome == :done && bond_dim(pt) == run.bond_dims[j, k] "Resume check failed at cell ($j, $k): the bond dimension differs from the record ($(run.bond_dims[j, k])). Is bcf the one of the run?"
-    if has_value(run, value_name, j, k)
-        v, v_stored = value_func(pt), run.values[value_name][j, k]
-        @assert isapprox(v, v_stored; rtol=1e-6) "Resume check failed at cell ($j, $k): value_func differs from the stored \"$value_name\" (relative difference $(norm(v - v_stored) / norm(v_stored))). Is it the observable of the run?"
+    has_value(run, value_name, j, k) && check_value(run, value_func, value_name, pt, j, k)
+    return nothing
+end
+
+"""
+    check_value(run, value_func, value_name, pt, j, k)
+
+Check that `value_func(pt)` equals the stored value of `value_name` in cell `(j, k)` of `run`, to `rtol = 1e-6`: far above the reproducibility of `uniTEMPO`, far below a mix-up of observables.
+"""
+function check_value(run::ConvergenceRun, value_func::Function, value_name::String, pt::UniformPTMPO, j::Int, k::Int)
+    v, v_stored = value_func(pt), run.values[value_name][j, k]
+    @assert isapprox(v, v_stored; rtol=1e-6) "Resume check failed at cell ($j, $k): value_func differs from the stored \"$value_name\" (relative difference $(norm(v - v_stored) / norm(v_stored))). Is it the observable of the run?"
+    return nothing
+end
+
+"""
+    set_value!(run, value_name, j, k, v)
+
+Store the value `v` of the observable `value_name` in cell `(j, k)` of `run`. The matrix of the observable is created at its first value, with the type of that value; every later value must have the same type.
+"""
+function set_value!(run::ConvergenceRun, value_name::String, j::Int, k::Int, v)
+    if !haskey(run.values, value_name)
+        run.values[value_name] = Matrix{Union{typeof(v),Missing}}(missing, size(run.status))
     end
+    @assert v isa nonmissingtype(eltype(run.values[value_name])) "value_func must return the same type in every cell: got $(typeof(v)) at cell ($j, $k)."
+    run.values[value_name][j, k] = v
     return nothing
 end
 

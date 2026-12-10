@@ -42,13 +42,14 @@ println(conv)
 # If the run is interrupted (Ctrl-C, a job killed on a cluster), the same call continues it where it stopped. It first
 # recomputes the cheapest finished cell and compares it with the record, which catches a changed bcf or observable.
 
-# A second observable on the same grid: the same call with a new value_name. The saved process tensors are loaded, not recomputed.
+# A second observable on the same grid, from the saved process tensors: uniTEMPO is not called, and the model arguments are not needed.
+# (Without saved process tensors, repeat the full call above with a new value_name: the process tensors are then recomputed.)
 function sx(pt)
     ρ_t = evolve(pt, ρ_0, round(Int, last(t_eval) / pt.delta_t); h_s=σz)
     stride = round(Int, step(t_eval) / pt.delta_t)
     return [real(tr(σx * ρ)) for ρ in ρ_t[1:stride:end]]
 end
-conv = convergence_run(sx, σx, delta_ts, bcf, tols; name="spin_boson", model, value_name="sx", save_pts=true, max_rank=130)
+conv = convergence_run(sx, conv; value_name="sx")
 
 # A run can be loaded later, without the functions
 conv = load_convergence_run("spin_boson")

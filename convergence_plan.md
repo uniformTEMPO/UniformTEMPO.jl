@@ -70,7 +70,7 @@ end
 
 Other functions:
 - A new observable on the same grid: the same call with a new `value_name`. Saved process tensors are loaded, the others recomputed; the cells known to hit a limit are skipped.
-- `convergence_run(run::ConvergenceRun; value_name) do pt ... end` (S3): a new observable on the saved process tensors of a run, without `s` and `bcf`. Cells without a saved process tensor stay `missing`.
+- `convergence_run(conv::ConvergenceRun; value_name) do pt ... end` (S3): a new observable on the saved process tensors of a run, without `s`, `bcf` and the keywords; `uniTEMPO` is not called. The record is read again from `conv.path`, so a stale `conv` is fine. Cells without a saved process tensor stay `missing`; calling again continues an interrupted call; an observable that already has values is first checked on the saved cell with the smallest χ (`rtol = 1e-6`).
 - `load_convergence_run(path) -> ConvergenceRun`.
 - `load_pt(run, j, k) -> UniformPTMPO`, to reuse a saved process tensor.
 
@@ -150,7 +150,8 @@ Recorded for each call (new run, resume, new observable):
 
 ### 4.9 Bath correlation function (D19)
 
-- A function: scalar for one coupling operator, matrix-valued for several, exactly as for `uniTEMPO`.
+- A function: scalar for one coupling operator, matrix-valued for several, exactly as for `uniTEMPO` (checked in S3 with two coupling operators against direct `uniTEMPO` calls).
+- A matrix of functions is not accepted by `uniTEMPO` either (it is an `Array`, taken as η); the docstring gives the wrapper `t -> map(c -> c(t), cs)`. Issue #15 tracks it.
 - `uniTEMPO` reads a precomputed array as η at one Δt (at Δt/2 for non-commuting coupling operators, `src/unitempo_base.jl:437`), so one array cannot serve a grid over Δt. An array is rejected with a message that says so. Accepting one array per Δt would be a new input form, left for later (§7).
 
 ## 5. Changes outside the module
@@ -179,6 +180,7 @@ IDs `CB01`, `CB02`, … (convergence branch), separate from the `B` numbers of `
 - Recording `n_c` per cell (D5, question on #1).
 - Capturing the warnings of each cell (D14): a small logger type; useful only with `auto_nc = false` or array inputs.
 - Precomputed bcf arrays, one per Δt (D19).
+- A matrix of functions as `bcf`, once `uniTEMPO` accepts it (#15).
 - Parallel runs (D15): two jobs cannot fill the same folder. For now, one folder per job, e.g. one per Δt.
 - Presentation (overlays, a heatmap of the distance to the finest cell, a map of χ) and error estimates (Richardson extrapolation).
 - A first guess of the grid, e.g. from OQuPy's heuristic `epsrel = tolerance · 10^(−log₄ dkmax)` (§9).
@@ -189,7 +191,7 @@ Each step is proposed, implemented, run, presented and committed on its own (`CL
 
 - **S1.** Prerequisites in `src/` and `Project.toml`: CB01, CB02, CB03. Done.
 - **S2.** The module: `ConvergenceRun`, atomic files, provenance, `convergence_run` (new run, resume and its check), `load_convergence_run`, `load_pt`. Done.
-- **S3.** `convergence_run(run; value_name)`: a new observable on saved process tensors.
+- **S3.** `convergence_run(conv; value_name)`: a new observable on saved process tensors. Done.
 - **S4.** `examples/convergence_test.jl` rewritten. Done (with S2).
 - **S5.** Docstrings. A documentation page follows on the docs branch.
 - **S6.** Tests, after the merge of D16.
