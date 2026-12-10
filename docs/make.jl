@@ -15,6 +15,7 @@ pages=["Home"=>"index.md",
 ],
 "Convergence guidelines"=>"convergence.md",
 "Troubleshooting"=>"troubleshooting.md",
+"Test suite"=>"test_docs.md",
 "API Reference"=>"reference.md",
 "Authors and Citation"=>"authors.md"]
 )
