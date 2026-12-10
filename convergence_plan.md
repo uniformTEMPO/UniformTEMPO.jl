@@ -21,7 +21,7 @@ The routine returns data, not a verdict. There is no consensus on how a converge
 - **P4. The grid is Δt × `tol`.** `n_c` is set automatically (`auto_nc`). Every other `uniTEMPO` keyword is fixed for the run and recorded. `max_rank` is the resource guard. `cap_rank` truncates without error control: discouraged, and recorded when used.
 - **P5. Δt and `tol` are coupled.** Halving Δt doubles the number of memory steps, so `tol` must shrink with Δt; at fixed `tol` the error eventually grows as Δt shrinks (K19 on `test/2-scipost`; the same lesson in OQuPy, §9). The converged cells form a diagonal valley toward small Δt and small `tol`, so a grid must reach small `tol` at small Δt.
 - **P6. Limits are data.** A cell that reaches `max_rank`, or for which no memory cutoff is found below the `n_c` cap, is recorded and the run goes on. An interrupt, or any other error, stops the run.
-- **P7. The result is the grid with its evidence**: inputs, axes, and per cell the value, χ, runtime, outcome and warnings. No verdict.
+- **P7. The result is the grid with its evidence**: inputs, axes, and per cell the value, χ, runtime and outcome. No verdict.
 - **P8. One call, written like a single `uniTEMPO` call.** Same arguments in the same order, with Δt and `tol` replaced by vectors.
 - **P9. Files are safe.** Every write is atomic; calling the same run again resumes it; process tensors are saved only on request, each one with everything needed to use it on its own.
 - **P10. Light, made of small pieces, in the package's conventions** (argument names and order of `uniTEMPO`, χ for the bond dimension, docstring style).
@@ -43,12 +43,12 @@ The routine returns data, not a verdict. There is no consensus on how a converge
 | D11 | The existing module and example are replaced, not adapted. | decided |
 | D12 | On resume, the observable is re-evaluated on one finished cell and compared with the stored value (§4.6). | decided |
 | D13 | Provenance: versions, threads, date and machine always; host name, user name, absolute paths and scheduler variables only on request (§4.8). | decided |
-| D14 | Warnings raised in a cell are captured into that cell's record (`Logging` stdlib). | decided |
+| D14 | Warnings raised in a cell are not captured, for now. With the defaults (`auto_nc = true`, a function `bcf`) `uniTEMPO` raises none (§7). | decided |
 | D15 | A single job fills a run. Parallel runs are left for later (§7). | decided |
 | D16 | Tests are written after `test/2-scipost` is merged into `main` and `main` into this branch: new test layout, fixed `uniTEMPO`. | decided |
-| D17 | Cells without a value hold `missing`; the `status` matrix says why. | proposed |
-| D18 | The routines live in the submodule `UniformTEMPO.Convergence`, with its own `export` list: `using UniformTEMPO.Convergence`. | proposed |
-| D19 | `bcf` as in `uniTEMPO`: a function (scalar, or matrix-valued for several coupling operators). Precomputed arrays are accepted as a vector with one array per Δt (§4.9). | proposed |
+| D17 | Cells without a value hold `missing`; the `status` matrix says why. | decided |
+| D18 | The routines live in the submodule `UniformTEMPO.Convergence`, with its own `export` list: `using UniformTEMPO.Convergence`. | decided |
+| D19 | Only what `src/` implements and tests: `bcf` is a function, scalar for one coupling operator or matrix-valued for several, as for `uniTEMPO`. Precomputed arrays are rejected (§4.9). No new input forms. | decided |
 
 ## 4. Design
 
@@ -85,7 +85,7 @@ Other functions:
 
 ### 4.3 Files
 
-- **`run.jld2`** holds plain Julia data (arrays, `Dict`s, strings, symbols): `s`, `delta_ts`, `tols`, the keywords, `model`, and the matrices `status`, `bond_dims`, `runtimes`, `warnings`, the values of every observable, and the provenance of every call. It opens with JLD2 alone, without UniformTEMPO.
+- **`run.jld2`** holds plain Julia data (arrays, `Dict`s, strings, symbols): `s`, `delta_ts`, `tols`, the keywords, `model`, and the matrices `status`, `bond_dims`, `runtimes`, the values of every observable, and the provenance of every call. It opens with JLD2 alone, without UniformTEMPO.
 - **`pts/pt_j_k.jld2`** holds `pt` (a `UniformPTMPO`) with `delta_t`, `tol`, `s`, the keywords, `model` and the provenance of the call that computed it. A process tensor copied elsewhere still carries its description.
 - **Every write is atomic**: the file is written to a temporary file in the same folder and then renamed over the old one (`mv`), so a file is never half-written.
 
@@ -102,7 +102,6 @@ struct ConvergenceRun
     status::Matrix{Symbol}                      # :pending, :done, :max_rank, :no_nc, :skipped
     bond_dims::Matrix{Union{Int,Missing}}       # χ
     runtimes::Matrix{Union{Float64,Missing}}    # seconds spent in uniTEMPO
-    warnings::Matrix{Vector{String}}            # warnings raised in each cell
     values::Dict{String,Matrix}                 # one matrix per observable; missing where not computed
     calls::Vector{Dict{String,Any}}             # provenance of each call (§4.8)
 end
@@ -112,7 +111,7 @@ The struct is what the functions return. The files store its fields as plain dat
 
 ### 4.5 Each cell
 
-1. `uniTEMPO(s, delta_ts[j], bcf, tols[k]; verbose = false, kwargs...)`, with its warnings captured and its runtime measured. A `BondDimensionLimitError` sets the status `:max_rank`, a `MemoryCutoffError` sets `:no_nc`, and the rest of the row becomes `:skipped`.
+1. `uniTEMPO(s, delta_ts[j], bcf, tols[k]; verbose = false, kwargs...)`, with its runtime measured. A `BondDimensionLimitError` sets the status `:max_rank`, a `MemoryCutoffError` sets `:no_nc`, and the rest of the row becomes `:skipped`.
 2. With `save_pts = true`, write `pts/pt_j_k.jld2`.
 3. Evaluate the observable.
 4. Rewrite `run.jld2`. This is the moment the cell counts as done: a crash before it only means the cell is computed again.
@@ -147,16 +146,16 @@ Recorded for each call (new run, resume, new observable):
 - **always:** date and time; Julia, UniformTEMPO and JLD2 versions; Julia and BLAS threads, BLAS configuration, the threading variables (`JULIA_NUM_THREADS`, `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`); `Sys.MACHINE`, CPU name, CPU threads, total memory.
 - **only with `record_host = true`:** host name, user name, absolute paths (run folder, active project), scheduler variables (`SLURM_*`, `PBS_JOBID`, `LSB_JOBID`). Absolute paths are on this side because they contain the user name.
 
-### 4.9 Bath correlation function (D19, proposed)
+### 4.9 Bath correlation function (D19)
 
 - A function: scalar for one coupling operator, matrix-valued for several, exactly as for `uniTEMPO`.
-- `uniTEMPO` reads a precomputed array as η at one Δt (at Δt/2 for non-commuting coupling operators, `src/unitempo_base.jl:437`), so one array cannot serve a grid over Δt. Arrays are accepted as a vector with one array per entry of `delta_ts`; a single array is rejected with a message that says so.
+- `uniTEMPO` reads a precomputed array as η at one Δt (at Δt/2 for non-commuting coupling operators, `src/unitempo_base.jl:437`), so one array cannot serve a grid over Δt. An array is rejected with a message that says so. Accepting one array per Δt would be a new input form, left for later (§7).
 
 ## 5. Changes outside the module
 
 - `src/unitempo_base.jl`: the exception types of §4.7 (CB03); `println` at `:388` gated by `verbose` (CB02). The keyword `verbose` of `uniTEMPO`, already on this branch, stays.
 - `src/UniformTEMPO.jl`: `include` of the module, as now.
-- `Project.toml`: JLD2 stays a dependency, with its `[compat]` entry. `Dates` stays; `Logging` is added; `Printf` and `UUIDs` stay only if the new module uses them. The `[compat]` entries of the stdlibs are removed (CB01).
+- `Project.toml`: JLD2 stays a dependency, with its `[compat]` entry. `Dates` stays; `Printf` and `UUIDs` stay only if the new module uses them. The `[compat]` entries of the stdlibs are removed (CB01).
 
 ## 6. Findings
 
@@ -169,6 +168,8 @@ IDs `CB01`, `CB02`, … (convergence branch), separate from the `B` numbers of `
 ## 7. Left for later
 
 - Recording `n_c` per cell (D5, question on #1).
+- Capturing the warnings of each cell (D14): a small logger type; useful only with `auto_nc = false` or array inputs.
+- Precomputed bcf arrays, one per Δt (D19).
 - Parallel runs (D15): two jobs cannot fill the same folder. For now, one folder per job, e.g. one per Δt.
 - Presentation (overlays, a heatmap of the distance to the finest cell, a map of χ) and error estimates (Richardson extrapolation).
 - A first guess of the grid, e.g. from OQuPy's heuristic `epsrel = tolerance · 10^(−log₄ dkmax)` (§9).
