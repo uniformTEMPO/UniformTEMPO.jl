@@ -1,3 +1,6 @@
+<img width="1800" height="616" alt="UniformTEMPO readme banner" src="https://github.com/user-attachments/assets/de3b401c-0634-40c6-96a9-1d86b343e0fa" />
+
+
 # UniformTEMPO.jl
 Welcome to _UniformTEMPO.jl_, a Julia implementation of the open quantum system algorithm introduced in Ref. [[Link, Tu, Strunz, PRL 123 200403 (2024)](https://doi.org/10.1103/PhysRevLett.132.200403)]. It uses a representation of __open quantum system dynamics__ with __arbitrary stationary Gaussian baths__ in terms of infinite tensor networks. Specifically, a process tensor representing the system-bath interaction is generated in a uniform matrix product operator form using infinite time evolving block decimation. The process tensor can then be used to compute multi-time dynamics of open quantum systems. 
 
