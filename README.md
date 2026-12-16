@@ -1,5 +1,4 @@
-<img width="800" height="761" alt="UniformTEMPO readme logo white" src="https://github.com/user-attachments/assets/41ac35cf-a0c3-494b-b048-671c0ba6591e" />
-
+<img width="200" alt="UniformTEMPO readme logo white" src="https://github.com/user-attachments/assets/b670f361-17f6-426a-ad51-6c1f36cedfd3" />
 
 
 # UniformTEMPO.jl
